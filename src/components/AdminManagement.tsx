@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 
 interface AdminUser {
   id: string;
@@ -22,7 +22,7 @@ export default function AdminManagement({
   currentAdminEmail,
 }: AdminManagementProps) {
   const [admins, setAdmins] = useState<AdminUser[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [showAddForm, setShowAddForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<{
@@ -66,11 +66,13 @@ export default function AdminManagement({
     }
   };
 
-  // 初回読み込み
-  const handleOpenForm = async () => {
-    if (!showAddForm && admins.length === 0) {
-      await fetchAdmins();
-    }
+  // 初回ロード時に管理者一覧を取得
+  useEffect(() => {
+    fetchAdmins();
+  }, [currentToken]);
+
+  // フォーム表示トグル
+  const handleOpenForm = () => {
     setShowAddForm(!showAddForm);
   };
 

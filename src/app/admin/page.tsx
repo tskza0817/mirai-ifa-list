@@ -59,8 +59,10 @@ export default function AdminPage() {
         const data = await response.json();
         setAdminUser(data.data);
         setAccessToken(token);
+        
+        // 申請者一覧を取得してからローディング完了
+        await fetchApplications(1, token);
         setLoading(false);
-        fetchApplications(1, token);
       } catch (error) {
         console.error('Admin check error:', error);
         setLoading(false);
