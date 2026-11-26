@@ -24,6 +24,7 @@
     "postcss": "^8.5.33",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "resend": "^6.40.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3"
   },
