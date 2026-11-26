@@ -42,6 +42,7 @@ export default function AdminManagement({
   // 管理者一覧を取得
   const fetchAdmins = async () => {
     setLoading(true);
+    console.log('[AdminManagement] fetchAdmins called with token:', currentToken?.substring(0, 20) + '...');
     try {
       const response = await fetch('/api/admin/users', {
         headers: {
@@ -49,14 +50,19 @@ export default function AdminManagement({
         },
       });
 
+      console.log('[AdminManagement] /api/admin/users response status:', response.status);
+
       if (!response.ok) {
+        const errorData = await response.json();
+        console.error('[AdminManagement] API error:', errorData);
         throw new Error('Failed to fetch admins');
       }
 
       const data = await response.json();
+      console.log('[AdminManagement] Admins fetched:', data.admins?.length);
       setAdmins(data.admins || []);
     } catch (error) {
-      console.error('Fetch admins error:', error);
+      console.error('[AdminManagement] Fetch admins error:', error);
       setMessage({
         type: 'error',
         text: '管理者一覧の取得に失敗しました',

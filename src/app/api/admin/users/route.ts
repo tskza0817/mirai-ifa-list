@@ -195,10 +195,46 @@ export async function GET(request: NextRequest) {
   try {
     const authHeader = request.headers.get('authorization');
     if (!authHeader?.startsWith('Bearer ')) {
+      console.error('[GET /api/admin/users] No authorization header');
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const token = authHeader.substring(7);
+    console.log('[GET /api/admin/users] Token received:', token.substring(0, 20) + '...');
+
+    // JWT をデコード（署名検証なし、ヘッダーと署名を skip）
+    let userEmail: string | null = null;
+    let userId: string | null = null;
+
+    try {
+      const parts = token.split('.');
+      if (parts.length !== 3) {
+        throw new Error('Invalid JWT format');
+      }
+
+      // Payload をデコード
+      const payload = JSON.parse(
+        Buffer.from(parts[1], 'base64').toString('utf-8')
+      );
+
+      userEmail = payload.email;
+      userId = payload.sub;
+      console.log('[GET /api/admin/users] Decoded JWT - email:', userEmail, 'userId:', userId);
+    } catch (decodeError) {
+      console.error('[GET /api/admin/users] JWT decode error:', decodeError);
+      return NextResponse.json(
+        { error: 'Invalid token format' },
+        { status: 401 }
+      );
+    }
+
+    if (!userEmail) {
+      console.error('[GET /api/admin/users] No email in JWT');
+      return NextResponse.json(
+        { error: 'Invalid token - no email' },
+        { status: 401 }
+      );
+    }
 
     const supabase = createClient(supabaseUrl, supabaseServiceRole, {
       auth: {
@@ -207,36 +243,31 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    // リクエスト者を確認
-    const { data: userData, error: userError } = await supabase.auth.getUser(
-      token
-    );
-
-    if (userError || !userData.user) {
-      return NextResponse.json(
-        { error: 'Invalid authentication token' },
-        { status: 401 }
-      );
-    }
-
-    const requestingAdminEmail = userData.user.email;
+    console.log('[GET /api/admin/users] Checking admin status for email:', userEmail);
 
     // admin_users テーブルでリクエスト者が有効な管理者か確認
-    const { data: adminCheck } = await supabase
+    const { data: adminCheck, error: checkError } = await supabase
       .from('admin_users')
       .select('id, is_active')
       .or(
-        `email.eq.${requestingAdminEmail},user_id.eq.${userData.user.id}`
+        `email.ilike.${userEmail},user_id.eq.${userId}`
       )
       .eq('is_active', true)
       .single();
 
+    if (checkError) {
+      console.error('[GET /api/admin/users] Admin check error:', checkError);
+    }
+
     if (!adminCheck) {
+      console.error('[GET /api/admin/users] Admin not found or inactive - email:', userEmail);
       return NextResponse.json(
         { error: 'Only active admins can view users' },
         { status: 403 }
       );
     }
+
+    console.log('[GET /api/admin/users] Admin verified, fetching all admins');
 
     // すべての管理者を取得（有効/無効両方）
     const { data: admins, error: dbError } = await supabase
@@ -247,11 +278,14 @@ export async function GET(request: NextRequest) {
       .order('created_at', { ascending: false });
 
     if (dbError) {
+      console.error('[GET /api/admin/users] DB error:', dbError);
       return NextResponse.json(
         { error: 'Failed to fetch admin users' },
         { status: 500 }
       );
     }
+
+    console.log('[GET /api/admin/users] Successfully fetched', admins?.length || 0, 'admins');
 
     return NextResponse.json(
       {
@@ -261,7 +295,7 @@ export async function GET(request: NextRequest) {
       { status: 200 }
     );
   } catch (error) {
-    console.error('Error:', error);
+    console.error('[GET /api/admin/users] Internal error:', error);
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }

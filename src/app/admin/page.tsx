@@ -44,12 +44,16 @@ export default function AdminPage() {
         }
 
         const token = session.access_token;
+        console.log('[admin/page] token:', token?.substring(0, 20) + '...');
+        
         const response = await fetch('/api/admin/check', {
           headers: {
             Authorization: `Bearer ${token}`,
           },
         });
 
+        console.log('[admin/page] /api/admin/check response status:', response.status);
+        
         if (!response.ok) {
           setAccessDenied(true);
           setLoading(false);
@@ -57,6 +61,7 @@ export default function AdminPage() {
         }
 
         const data = await response.json();
+        console.log('[admin/page] adminUser:', data.data);
         setAdminUser(data.data);
         setAccessToken(token);
         
