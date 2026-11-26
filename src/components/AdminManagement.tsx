@@ -92,7 +92,9 @@ export default function AdminManagement({
       return;
     }
 
-    if (!window.confirm(`${adminEmail} を削除してよろしいですか？`)) {
+    if (!window.confirm(
+      `${adminEmail} をシステムから完全削除します。\nこの操作は取り消せません。よろしいですか？`
+    )) {
       return;
     }
 
@@ -380,6 +382,14 @@ export default function AdminManagement({
               ※
               追加した管理者に対して、自動でウェルカムメールと仮パスワードを送信します。
             </p>
+
+            <div className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-800">
+              <p className="font-medium mb-2">操作説明：</p>
+              <ul className="space-y-1 text-xs">
+                <li>• <strong>無効化</strong>：管理者をリスト内で無効状態にします（ログイン不可）</li>
+                <li>• <strong>削除</strong>：管理者をシステムから完全削除します（復元不可）</li>
+              </ul>
+            </div>
           </form>
         </div>
       )}

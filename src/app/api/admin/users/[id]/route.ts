@@ -76,14 +76,14 @@ export async function DELETE(
       );
     }
 
-    // 管理者を無効化（論理削除）
-    const { error: updateError } = await supabase
+    // 管理者を完全削除
+    const { error: deleteError } = await supabase
       .from('admin_users')
-      .update({ is_active: false })
+      .delete()
       .eq('id', id);
 
-    if (updateError) {
-      console.error('Database error:', updateError);
+    if (deleteError) {
+      console.error('Database error:', deleteError);
       return NextResponse.json(
         { error: 'Failed to delete admin user' },
         { status: 500 }

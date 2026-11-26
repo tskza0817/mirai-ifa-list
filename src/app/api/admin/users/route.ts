@@ -238,7 +238,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // すべての有効な管理者を取得
+    // すべての管理者を取得（有効/無効両方）
     const { data: admins, error: dbError } = await supabase
       .from('admin_users')
       .select(
