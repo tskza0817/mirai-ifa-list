@@ -1,4 +1,4 @@
-import { Resend } from 'resend';
+import nodemailer from 'nodemailer';
 
 interface AdminNotificationPayload {
   email: string;
@@ -10,7 +10,7 @@ interface AdminNotificationPayload {
 }
 
 /**
- * Resend でメール送信する
+ * Nodemailer + Gmail でメール送信する
  */
 export async function sendAdminWelcomeEmail(
   payload: AdminNotificationPayload
@@ -32,30 +32,32 @@ export async function sendAdminWelcomeEmail(
       return true;
     }
 
-    // Resend API キーがない場合はコンソール出力
-    if (!process.env.RESEND_API_KEY) {
-      console.log('[EMAIL] RESEND_API_KEY is not set. Email not sent.');
-      console.log('[EMAIL] Payload:', payload);
+    // Gmail 認証情報がない場合はエラー
+    if (!process.env.GMAIL_EMAIL || !process.env.GMAIL_APP_PASSWORD) {
+      console.log('[EMAIL] Gmail credentials are not set. Email not sent.');
       return false;
     }
 
-    // Resend でメール送信
-    const resend = new Resend(process.env.RESEND_API_KEY);
-    const { data, error } = await resend.emails.send({
-      from: 'onboarding@resend.dev', // Resend のデフォルトアドレス
+    // Nodemailer トランスポーター作成
+    const transporter = nodemailer.createTransport({
+      service: 'gmail',
+      auth: {
+        user: process.env.GMAIL_EMAIL,
+        pass: process.env.GMAIL_APP_PASSWORD.replace(/\s/g, ''), // スペースを削除
+      },
+    });
+
+    // メール送信
+    const info = await transporter.sendMail({
+      from: `みらいIFA <${process.env.GMAIL_EMAIL}>`,
       to: email,
       subject: subject,
       html: htmlContent,
     });
 
-    if (error) {
-      console.error('[EMAIL ERROR]', error);
-      return false;
-    }
-
     console.log('[EMAIL] Admin welcome email sent successfully:', {
       to: email,
-      messageId: data?.id,
+      messageId: info.messageId,
     });
 
     return true;
