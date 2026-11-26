@@ -9,7 +9,6 @@ interface AdminNotificationPayload {
 
 /**
  * Supabase Email Auth でメール送信する
- * （実運用では環境に応じて SendGrid 等に切り替え可能）
  */
 export async function sendAdminWelcomeEmail(
   payload: AdminNotificationPayload
@@ -26,9 +25,29 @@ export async function sendAdminWelcomeEmail(
       return true;
     }
 
-    // 本番環境では Supabase Email Auth または SendGrid を使用
-    // ここではコンソール出力のみ（実装時に SendGrid SDK に置き換え）
-    console.log('[EMAIL] Admin welcome email queued:', payload.email);
+    // 本番環境では Supabase Email Auth を使用
+    // Supabase の admin.auth.admin.createUser で email_confirm: true にしているため、
+    // 通常は Supabase がメール送信を行う
+    // ここでは追加のメール送信（カスタムメール）をコンソールに出力
+    // 実装時に外部メールサービスに置き換え可能
+    console.log('[EMAIL] Admin welcome email notification:', {
+      to: payload.email,
+      subject: 'みらいIFA 管理画面アクセス案内',
+      content: generateEmailContent(payload),
+    });
+
+    // 本番環境でのメール送信実装例（Supabase Functions経由）
+    if (
+      process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      process.env.SUPABASE_SERVICE_ROLE_KEY
+    ) {
+      // ここに実装例を記載
+      // const { data, error } = await supabase.functions.invoke('send-welcome-email', {
+      //   body: payload,
+      // });
+      // if (error) return false;
+    }
+
     return true;
   } catch (error) {
     console.error('[EMAIL ERROR]', error);

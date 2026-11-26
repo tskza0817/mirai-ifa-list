@@ -29,6 +29,8 @@ export default function AdminManagement({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [isOwner] = useState(currentAdminEmail === 't-aoki@onefp.co.jp');
 
   const [formData, setFormData] = useState({
     email: '',
@@ -70,6 +72,118 @@ export default function AdminManagement({
       await fetchAdmins();
     }
     setShowAddForm(!showAddForm);
+  };
+
+  // 管理者を削除（所有者のみ）
+  const handleDeleteAdmin = async (adminId: string, adminEmail: string) => {
+    if (!isOwner) {
+      setMessage({
+        type: 'error',
+        text: '管理者の削除は所有者のみが可能です',
+      });
+      return;
+    }
+
+    if (adminEmail === 't-aoki@onefp.co.jp') {
+      setMessage({
+        type: 'error',
+        text: '所有者アカウントは削除できません',
+      });
+      return;
+    }
+
+    if (!window.confirm(`${adminEmail} を削除してよろしいですか？`)) {
+      return;
+    }
+
+    setDeletingId(adminId);
+    try {
+      const response = await fetch(`/api/admin/users/${adminId}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${currentToken}`,
+        },
+      });
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || '削除に失敗しました');
+      }
+
+      setMessage({
+        type: 'success',
+        text: `${adminEmail} を削除しました`,
+      });
+
+      // 一覧を更新
+      await fetchAdmins();
+    } catch (error) {
+      console.error('Delete error:', error);
+      setMessage({
+        type: 'error',
+        text: error instanceof Error ? error.message : '削除に失敗しました',
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  // 管理者を無効化（所有者のみ）
+  const handleToggleActive = async (
+    adminId: string,
+    adminEmail: string,
+    currentStatus: boolean
+  ) => {
+    if (!isOwner) {
+      setMessage({
+        type: 'error',
+        text: '管理者ステータスの変更は所有者のみが可能です',
+      });
+      return;
+    }
+
+    if (adminEmail === 't-aoki@onefp.co.jp') {
+      setMessage({
+        type: 'error',
+        text: '所有者アカウントは無効化できません',
+      });
+      return;
+    }
+
+    setDeletingId(adminId);
+    try {
+      const response = await fetch(`/api/admin/users/${adminId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${currentToken}`,
+        },
+        body: JSON.stringify({
+          is_active: !currentStatus,
+        }),
+      });
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || 'ステータス変更に失敗しました');
+      }
+
+      setMessage({
+        type: 'success',
+        text: `${adminEmail} を${!currentStatus ? '有効化' : '無効化'}しました`,
+      });
+
+      // 一覧を更新
+      await fetchAdmins();
+    } catch (error) {
+      console.error('Toggle error:', error);
+      setMessage({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'ステータス変更に失敗しました',
+      });
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   // フォーム送信
@@ -301,6 +415,11 @@ export default function AdminManagement({
                     <th className="px-4 py-3 text-left font-semibold text-gray-900">
                       登録日時
                     </th>
+                    {isOwner && (
+                      <th className="px-4 py-3 text-left font-semibold text-gray-900">
+                        操作
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -337,6 +456,44 @@ export default function AdminManagement({
                       <td className="px-4 py-3 text-gray-600">
                         {new Date(admin.created_at).toLocaleString('ja-JP')}
                       </td>
+                      {isOwner && (
+                        <td className="px-4 py-3 text-sm space-y-2">
+                          {admin.email !== 't-aoki@onefp.co.jp' && (
+                            <>
+                              <button
+                                onClick={() =>
+                                  handleToggleActive(
+                                    admin.id,
+                                    admin.email,
+                                    admin.is_active
+                                  )
+                                }
+                                disabled={deletingId === admin.id}
+                                className={`block w-full px-3 py-1 rounded text-xs font-medium transition-colors ${
+                                  admin.is_active
+                                    ? 'bg-yellow-100 text-yellow-800 hover:bg-yellow-200'
+                                    : 'bg-green-100 text-green-800 hover:bg-green-200'
+                                } disabled:bg-gray-200 disabled:cursor-not-allowed`}
+                              >
+                                {deletingId === admin.id
+                                  ? '処理中...'
+                                  : admin.is_active
+                                  ? '無効化'
+                                  : '有効化'}
+                              </button>
+                              <button
+                                onClick={() =>
+                                  handleDeleteAdmin(admin.id, admin.email)
+                                }
+                                disabled={deletingId === admin.id}
+                                className="block w-full px-3 py-1 rounded text-xs font-medium bg-red-100 text-red-800 hover:bg-red-200 transition-colors disabled:bg-gray-200 disabled:cursor-not-allowed"
+                              >
+                                {deletingId === admin.id ? '処理中...' : '削除'}
+                              </button>
+                            </>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
