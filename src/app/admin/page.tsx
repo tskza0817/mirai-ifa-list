@@ -76,6 +76,13 @@ export default function AdminPage() {
     checkAdmin();
   }, []);
 
+  // currentPage または filter/search が変更された時に自動的に fetch
+  useEffect(() => {
+    if (accessToken && adminUser && currentTab === 'applications') {
+      fetchApplications(currentPage, accessToken);
+    }
+  }, [currentPage, statusFilter, searchTerm, accessToken, adminUser, currentTab]);
+
   const fetchApplications = async (page: number, token?: string) => {
     setLoading(true);
     try {
@@ -137,15 +144,13 @@ export default function AdminPage() {
     setApplications([]);
   };
 
-  const handleFilterChange = async (newStatus: string) => {
+  const handleFilterChange = (newStatus: string) => {
     setStatusFilter(newStatus);
     setCurrentPage(1);
-    await fetchApplications(1);
   };
 
-  const handleSearch = async () => {
+  const handleSearch = () => {
     setCurrentPage(1);
-    await fetchApplications(1);
   };
 
   const handleDetailClick = async (app: IFAApplication) => {
