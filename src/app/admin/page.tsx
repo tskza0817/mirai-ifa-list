@@ -65,9 +65,8 @@ export default function AdminPage() {
         setAdminUser(data.data);
         setAccessToken(token);
         
-        // 申請者一覧を取得してからローディング完了
+        // 申請者一覧を取得（この中で setLoading を管理）
         await fetchApplications(1, token);
-        setLoading(false);
       } catch (error) {
         console.error('Admin check error:', error);
         setLoading(false);
@@ -78,6 +77,7 @@ export default function AdminPage() {
   }, []);
 
   const fetchApplications = async (page: number, token?: string) => {
+    setLoading(true);
     try {
       if (!supabaseRef.current) {
         const { createClient } = require('@/lib/supabase');
@@ -89,7 +89,10 @@ export default function AdminPage() {
       } = await supabaseRef.current!.auth.getSession();
 
       const accessToken = token || session?.access_token;
-      if (!accessToken) return;
+      if (!accessToken) {
+        setLoading(false);
+        return;
+      }
 
       const params = new URLSearchParams();
       params.append('page', page.toString());
@@ -108,6 +111,7 @@ export default function AdminPage() {
 
       if (!response.ok) {
         console.error('Failed to fetch applications');
+        setLoading(false);
         return;
       }
 
@@ -115,8 +119,10 @@ export default function AdminPage() {
       setApplications(data.data || []);
       setTotalApplications(data.total || 0);
       setCurrentPage(page);
+      setLoading(false);
     } catch (error) {
       console.error('Fetch applications error:', error);
+      setLoading(false);
     }
   };
 
@@ -383,7 +389,14 @@ export default function AdminPage() {
 
         {/* Applications Table */}
         <div className="bg-white rounded-lg shadow overflow-hidden">
-          {applications.length === 0 ? (
+          {loading ? (
+            <div className="p-8 text-center text-gray-500">
+              <div className="inline-block">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+              </div>
+              <p className="mt-4">申請一覧を読み込み中...</p>
+            </div>
+          ) : applications.length === 0 ? (
             <div className="p-8 text-center text-gray-500">
               申請がありません
             </div>
