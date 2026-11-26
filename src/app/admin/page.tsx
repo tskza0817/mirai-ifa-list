@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react';
 import Image from 'next/image';
+import AdminManagement from '@/components/AdminManagement';
 import type { IFAApplication, AdminUser, ApplicationStatus } from '@/types/application';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -9,6 +10,8 @@ export default function AdminPage() {
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [accessDenied, setAccessDenied] = useState(false);
+  const [currentTab, setCurrentTab] = useState<'applications' | 'admin-management'>('applications');
+  const [accessToken, setAccessToken] = useState<string | null>(null);
   const [applications, setApplications] = useState<IFAApplication[]>([]);
   const [selectedApplication, setSelectedApplication] = useState<IFAApplication | null>(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
@@ -55,6 +58,7 @@ export default function AdminPage() {
 
         const data = await response.json();
         setAdminUser(data.data);
+        setAccessToken(token);
         setLoading(false);
         fetchApplications(1, token);
       } catch (error) {
@@ -282,9 +286,39 @@ export default function AdminPage() {
         </div>
       </header>
 
+      {/* Tabs */}
+      <div className="bg-white border-b border-gray-200">
+        <div className="max-w-7xl mx-auto px-6">
+          <div className="flex gap-8">
+            <button
+              onClick={() => setCurrentTab('applications')}
+              className={`py-4 px-1 border-b-2 font-medium text-sm transition-colors ${
+                currentTab === 'applications'
+                  ? 'border-blue-600 text-blue-600'
+                  : 'border-transparent text-gray-700 hover:text-gray-900 hover:border-gray-300'
+              }`}
+            >
+              申請一覧
+            </button>
+            <button
+              onClick={() => setCurrentTab('admin-management')}
+              className={`py-4 px-1 border-b-2 font-medium text-sm transition-colors ${
+                currentTab === 'admin-management'
+                  ? 'border-blue-600 text-blue-600'
+                  : 'border-transparent text-gray-700 hover:text-gray-900 hover:border-gray-300'
+              }`}
+            >
+              管理者管理
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-6 py-8">
-        {/* Filters */}
+        {currentTab === 'applications' && (
+          <>
+            {/* Filters */}
         <div className="bg-white rounded-lg shadow mb-6 p-6">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
             <div>
@@ -474,6 +508,15 @@ export default function AdminPage() {
             </div>
           )}
         </div>
+          </>
+        )}
+
+        {currentTab === 'admin-management' && adminUser && accessToken && (
+          <AdminManagement
+            currentToken={accessToken}
+            currentAdminEmail={adminUser.email}
+          />
+        )}
       </main>
 
       {/* Detail Modal */}
