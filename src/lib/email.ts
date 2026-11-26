@@ -9,8 +9,6 @@ interface AdminNotificationPayload {
   adminDashboardUrl: string;
 }
 
-const resend = new Resend(process.env.RESEND_API_KEY);
-
 /**
  * Resend でメール送信する
  */
@@ -34,7 +32,15 @@ export async function sendAdminWelcomeEmail(
       return true;
     }
 
+    // Resend API キーがない場合はコンソール出力
+    if (!process.env.RESEND_API_KEY) {
+      console.log('[EMAIL] RESEND_API_KEY is not set. Email not sent.');
+      console.log('[EMAIL] Payload:', payload);
+      return false;
+    }
+
     // Resend でメール送信
+    const resend = new Resend(process.env.RESEND_API_KEY);
     const { data, error } = await resend.emails.send({
       from: 'onboarding@resend.dev', // Resend のデフォルトアドレス
       to: email,
