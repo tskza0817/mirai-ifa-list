@@ -200,42 +200,6 @@ export async function GET(request: NextRequest) {
     }
 
     const token = authHeader.substring(7);
-    console.log('[GET /api/admin/users] Token received:', token.substring(0, 20) + '...');
-
-    // JWT をデコード（署名検証なし、ヘッダーと署名を skip）
-    let userEmail: string | null = null;
-    let userId: string | null = null;
-
-    try {
-      const parts = token.split('.');
-      if (parts.length !== 3) {
-        throw new Error('Invalid JWT format');
-      }
-
-      // Payload をデコード
-      const payload = JSON.parse(
-        Buffer.from(parts[1], 'base64').toString('utf-8')
-      );
-
-      userEmail = payload.email;
-      userId = payload.sub;
-      console.log('[GET /api/admin/users] Decoded JWT - email:', userEmail, 'userId:', userId);
-    } catch (decodeError) {
-      console.error('[GET /api/admin/users] JWT decode error:', decodeError);
-      return NextResponse.json(
-        { error: 'Invalid token format' },
-        { status: 401 }
-      );
-    }
-
-    if (!userEmail) {
-      console.error('[GET /api/admin/users] No email in JWT');
-      return NextResponse.json(
-        { error: 'Invalid token - no email' },
-        { status: 401 }
-      );
-    }
-
     const supabase = createClient(supabaseUrl, supabaseServiceRole, {
       auth: {
         autoRefreshToken: false,
@@ -243,14 +207,17 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    console.log('[GET /api/admin/users] Checking admin status for email:', userEmail);
+    const { data: { user }, error: userError } = await supabase.auth.getUser(token);
+    if (userError || !user?.email) {
+      return NextResponse.json({ error: 'Invalid authentication token' }, { status: 401 });
+    }
 
     // admin_users テーブルでリクエスト者が有効な管理者か確認
     const { data: adminCheck, error: checkError } = await supabase
       .from('admin_users')
       .select('id, is_active')
       .or(
-        `email.ilike.${userEmail},user_id.eq.${userId}`
+        `email.ilike.${user.email},user_id.eq.${user.id}`
       )
       .eq('is_active', true)
       .single();
@@ -260,7 +227,6 @@ export async function GET(request: NextRequest) {
     }
 
     if (!adminCheck) {
-      console.error('[GET /api/admin/users] Admin not found or inactive - email:', userEmail);
       return NextResponse.json(
         { error: 'Only active admins can view users' },
         { status: 403 }

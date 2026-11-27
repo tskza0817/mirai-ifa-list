@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import Image from 'next/image';
 import AdminManagement from '@/components/AdminManagement';
+import PasswordChange from '@/components/PasswordChange';
 import type { IFAApplication, AdminUser, ApplicationStatus } from '@/types/application';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -10,7 +11,7 @@ export default function AdminPage() {
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [accessDenied, setAccessDenied] = useState(false);
-  const [currentTab, setCurrentTab] = useState<'applications' | 'admin-management'>('applications');
+  const [currentTab, setCurrentTab] = useState<'applications' | 'admin-management' | 'password'>('applications');
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [applications, setApplications] = useState<IFAApplication[]>([]);
   const [selectedApplication, setSelectedApplication] = useState<IFAApplication | null>(null);
@@ -44,8 +45,6 @@ export default function AdminPage() {
         }
 
         const token = session.access_token;
-        console.log('[admin/page] token:', token?.substring(0, 20) + '...');
-        
         const response = await fetch('/api/admin/check', {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -141,6 +140,8 @@ export default function AdminPage() {
 
     await supabaseRef.current!.auth.signOut();
     setAdminUser(null);
+    setAccessToken(null);
+    setCurrentTab('applications');
     setApplications([]);
   };
 
@@ -237,7 +238,10 @@ export default function AdminPage() {
   }
 
   if (!adminUser) {
-    return <AdminLoginPage onLoginSuccess={(user) => setAdminUser(user)} />;
+    return <AdminLoginPage onLoginSuccess={(user, token) => {
+      setAdminUser(user);
+      setAccessToken(token);
+    }} />;
   }
 
   if (accessDenied) {
@@ -327,6 +331,16 @@ export default function AdminPage() {
               }`}
             >
               管理者管理
+            </button>
+            <button
+              onClick={() => setCurrentTab('password')}
+              className={`py-4 px-1 border-b-2 font-medium text-sm transition-colors ${
+                currentTab === 'password'
+                  ? 'border-blue-600 text-blue-600'
+                  : 'border-transparent text-gray-700 hover:text-gray-900 hover:border-gray-300'
+              }`}
+            >
+              パスワード変更
             </button>
           </div>
         </div>
@@ -542,6 +556,7 @@ export default function AdminPage() {
             currentAdminEmail={adminUser.email}
           />
         )}
+        {currentTab === 'password' && <PasswordChange />}
       </main>
 
       {/* Detail Modal */}
@@ -822,7 +837,7 @@ export default function AdminPage() {
 function AdminLoginPage({
   onLoginSuccess,
 }: {
-  onLoginSuccess: (user: AdminUser) => void;
+  onLoginSuccess: (user: AdminUser, token: string) => void;
 }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -874,7 +889,7 @@ function AdminLoginPage({
       }
 
       const data = await response.json();
-      onLoginSuccess(data.data);
+      onLoginSuccess(data.data, session.access_token);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'ログインエラーが発生しました'

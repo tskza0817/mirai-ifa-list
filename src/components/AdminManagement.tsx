@@ -42,7 +42,6 @@ export default function AdminManagement({
   // 管理者一覧を取得
   const fetchAdmins = async () => {
     setLoading(true);
-    console.log('[AdminManagement] fetchAdmins called with token:', currentToken?.substring(0, 20) + '...');
     try {
       const response = await fetch('/api/admin/users', {
         headers: {
