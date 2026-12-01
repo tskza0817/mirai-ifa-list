@@ -4,6 +4,7 @@ import { createApplicantServiceClient } from '@/lib/applicant-server';
 import { sendApplicantEmail } from '@/lib/email';
 import { generateApplicantPassword, isValidEmail } from '@/lib/validation';
 import { findActiveAdmin } from '@/lib/active-admin';
+import { applicantAuthEmail, isInternalEmail } from '@/lib/applicant-identity';
 
 async function verifyAdminAccess(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
@@ -95,7 +96,7 @@ export async function POST(request: NextRequest) {
     if (typeof body.full_name !== 'string' || !body.full_name.trim() ||
         typeof body.furigana !== 'string' || !body.furigana.trim() ||
         typeof body.birth_date !== 'string' || !body.birth_date ||
-        typeof body.email !== 'string' || !isValidEmail(body.email.trim()) ||
+        typeof body.email !== 'string' || !isValidEmail(body.email.trim()) || isInternalEmail(body.email) ||
         typeof body.phone !== 'string' || !body.phone.trim() ||
         typeof body.address !== 'string' || !body.address.trim() ||
         (body.postal_code != null && typeof body.postal_code !== 'string') ||
@@ -133,9 +134,10 @@ export async function POST(request: NextRequest) {
 
     const password = generateApplicantPassword();
     const { data: authData, error: authError } = await supabase.auth.admin.createUser({
-      email,
+      email: await applicantAuthEmail(email),
       password,
       email_confirm: true,
+      app_metadata: { applicant_login_email: email },
     });
     if (authError || !authData.user) {
       if (authError?.code === 'email_exists' || authError?.code === 'user_already_exists') {

@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { createClient } from '@/lib/supabase';
+import { createApplicantClient, createClient } from '@/lib/supabase';
 
-export default function PasswordChange() {
+export default function PasswordChange({ applicant = false }: { applicant?: boolean }) {
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -24,7 +24,7 @@ export default function PasswordChange() {
 
     setSubmitting(true);
     try {
-      const { error } = await createClient().auth.updateUser({ password });
+      const { error } = await (applicant ? createApplicantClient() : createClient()).auth.updateUser({ password });
       if (error) {
         setMessage({
           type: 'error',

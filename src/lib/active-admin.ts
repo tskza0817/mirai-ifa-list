@@ -1,7 +1,8 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { isInternalEmail } from '@/lib/applicant-identity';
 
 export async function findActiveAdmin(supabase: SupabaseClient, user: User) {
-  if (!user.email || !user.email_confirmed_at) return null;
+  if (!user.email || !user.email_confirmed_at || isInternalEmail(user.email)) return null;
 
   const fields = 'id, email, last_name, first_name, company_name, is_active';
   const byId = await supabase.from('admin_users')

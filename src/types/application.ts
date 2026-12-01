@@ -1,4 +1,4 @@
-export type ApplicationStatus = 'pending' | 'reviewing' | 'approved' | 'rejected' | 'on_hold';
+export type ApplicationStatus = 'pending' | 'reviewing' | 'approved' | 'rejected' | 'on_hold' | 'terminated';
 
 export interface IFAApplication {
   id: string;

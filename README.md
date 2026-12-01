@@ -16,8 +16,9 @@ Next.js（App Router）+ TypeScript + Tailwind CSS + Supabase連携で構築さ�
 - ステータス絞り込み機能
 - キーワード検索（氏名・フリガナ・メール・電話・住所）
 - 申請詳細の表示・編集
-- 有効な管理者は確認のうえ申請情報を削除可能（申請者のログインアカウントは残ります）
-- ステータス変更と管理者メモの保存
+- 有効な管理者は確認のうえ申請情報と紐付くログインアカウントを削除可能
+- 管理者と共用、または他の申請にも紐付くアカウントは削除できません
+- ステータス変更（委託解除を含む）と管理者メモの保存
 - 管理者管理は所有者のみ利用可能
 
 ### 3. 申請者マイページ（`/mypage`）
@@ -26,6 +27,8 @@ Next.js（App Router）+ TypeScript + Tailwind CSS + Supabase連携で構築さ�
 - 申請内容の連絡先メールアドレスを変更しても、ログインIDは変わりません
 - アカウントに紐付いていない過去の申請は、申請者マイページには表示されません
 - 同じメールアドレスでの新規申請は受け付けません
+- 同じメールアドレスでも、管理者と申請者は別々のアカウント・パスワードを使用します
+- 申請者の認証には内部専用IDを使用し、案内メールとログイン画面では実際のメールアドレスを使用します
 
 ## ファイル構成
 
@@ -33,7 +36,9 @@ Next.js（App Router）+ TypeScript + Tailwind CSS + Supabase連携で構築さ�
 mirai_ifa_list/
 ├── supabase/
 │   └── migrations/
-│       └── 001_init_ifa_applications.sql    # DB初期化スクリプト
+│       ├── 001_init_ifa_applications.sql    # DB初期化スクリプト
+│       ├── 002_applicant_accounts.sql       # 申請者アカウント
+│       └── 003_application_deletion_and_status.sql # 削除・ステータス
 ├── src/
 │   ├── app/
 │   │   ├── layout.tsx                       # ルートレイアウト
@@ -46,7 +51,7 @@ mirai_ifa_list/
 │   │       │   └── check/route.ts           # 管理者検証API
 │   │       └── applications/
 │   │           ├── route.ts                 # 申請一覧取得・新規申請POST
-│   │           └── [id]/route.ts            # 詳細取得・更新API
+│   │           └── [id]/route.ts            # 詳細取得・更新・削除API
 │   ├── lib/
 │   │   ├── supabase.ts                      # ブラウザ用Supabaseクライアント
 │   │   └── supabase-server.ts               # サーバー側Supabaseクライアント
@@ -88,6 +93,19 @@ Supabase コンソールにて、`supabase/migrations/001_init_ifa_applications.
 - 初期管理者レコード登録（`t-aoki@onefp.co.jp`）
 
 既存環境では、アプリの公開に合わせて `supabase/migrations/002_applicant_accounts.sql` も実行してください。このSQLは旧バージョンの匿名申請を停止するため、適用後は速やかに新バージョンを公開してください。
+
+申請削除と「委託解除」ステータスには `supabase/migrations/003_application_deletion_and_status.sql` の適用が必要です。アプリの公開前に適用してください。申請にアカウントが紐付いていない場合は、申請情報のみ削除します。
+
+認証分離の公開時は、登録やパスワード変更を停止したメンテナンス時間を設け、次の順で作業してください。申請者は公開後に再ログインする必要があります。
+
+1. Node.js 24で `node scripts/migrate-applicant-auth.cjs` を実行し、移行対象とエラーの有無を確認します。これは変更を行いません。
+2. `003_application_deletion_and_status.sql` を適用します。
+3. `node scripts/migrate-applicant-auth.cjs --apply` を実行し、既存の申請者アカウントのログインIDを内部用IDに変更します。パスワードは変更されません。
+4. 新しいアプリを公開し、ログインを確認してメンテナンスを解除します。
+
+スクリプトは、既存の管理者と共用されているアカウントや内部用IDの重複を検出すると、変更前に停止します。途中でエラーが起きた場合は内容を解消したうえで再実行できます。移行中に登録やパスワード変更を行うと安全性を確保できないため、必ず停止してください。スクリプトは対象環境のSupabase URLとService Role Keyを使用します。
+
+`@applicant.invalid` は内部認証専用のため、実際の申請者・管理者のメールアドレスとして登録できません。Supabase標準のメール認証・パスワード再設定を内部ID宛に送ることはできません。
 
 申請時の案内メール送信にはGmailのアプリパスワードが必要です。送信できない場合、申請を取り消し、画面にエラーを表示します。
 
@@ -136,7 +154,7 @@ http://localhost:3000 にアクセスしてください。
 
 **Query Parameters:**
 - `page`: ページ番号（デフォルト: 1）
-- `status`: ステータスフィルタ（pending, reviewing, approved, rejected, on_hold）
+- `status`: ステータスフィルタ（pending, reviewing, approved, rejected, on_hold, terminated）
 - `search`: キーワード検索
 
 **Headers:**
@@ -168,6 +186,9 @@ Authorization: Bearer <admin_access_token>
 Authorization: Bearer <admin_access_token>
 ```
 
+### DELETE `/api/applications/[id]`
+申請と紐付くアカウントを削除します（有効な管理者のみ）。管理者と共用、または複数の申請に紐付くアカウントの場合は削除せず、409を返します。
+
 ### GET `/api/admin/check`
 ログインユーザーの管理者情報を取得します（認証必須）
 
@@ -185,6 +206,7 @@ Authorization: Bearer <access_token>
 | `approved` | 承認 |
 | `rejected` | 却下 |
 | `on_hold` | 保留 |
+| `terminated` | 委託解除 |
 
 ## セキュリティ
 

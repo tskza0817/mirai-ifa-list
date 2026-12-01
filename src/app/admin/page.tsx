@@ -233,7 +233,7 @@ export default function AdminPage() {
 
   const handleDeleteApplication = async () => {
     if (!selectedApplication || deleting) return;
-    if (!window.confirm(`${selectedApplication.full_name}さんの申請情報を削除しますか？\nこの操作は取り消せません。ログインアカウントは削除されません。`)) return;
+    if (!window.confirm(`${selectedApplication.full_name}さんの申請情報と紐付くログインアカウントを削除しますか？\nこの操作は取り消せません。`)) return;
 
     setDeleting(true);
     try {
@@ -250,7 +250,7 @@ export default function AdminPage() {
       setEditData({});
       setApplications((previous) => previous.filter((app) => app.id !== selectedApplication.id));
       setTotalApplications((previous) => Math.max(0, previous - 1));
-      alert('申請情報を削除しました。');
+      alert('申請情報を削除しました。紐付くログインアカウントがある場合は、併せて削除しました。');
       const page = currentPage > 1 && applications.length === 1 ? currentPage - 1 : currentPage;
       await fetchApplications(page, session.access_token);
     } catch (error) {
@@ -405,6 +405,7 @@ export default function AdminPage() {
                 <option value="approved">承認</option>
                 <option value="rejected">却下</option>
                 <option value="on_hold">保留</option>
+                <option value="terminated">委託解除</option>
               </select>
             </div>
 
@@ -524,6 +525,8 @@ export default function AdminPage() {
                             ? '承認'
                             : app.status === 'rejected'
                             ? '却下'
+                            : app.status === 'terminated'
+                            ? '委託解除'
                             : '保留'}
                         </span>
                       </td>
@@ -811,6 +814,7 @@ export default function AdminPage() {
                       <option value="approved">承認</option>
                       <option value="rejected">却下</option>
                       <option value="on_hold">保留</option>
+                      <option value="terminated">委託解除</option>
                     </select>
                   </div>
 

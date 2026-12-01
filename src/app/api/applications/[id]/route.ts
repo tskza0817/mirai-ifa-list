@@ -150,14 +150,23 @@ export async function DELETE(
       return NextResponse.json({ error: '申請IDが正しくありません。' }, { status: 400 });
     }
 
-    const { data, error } = await supabase.from('ifa_applications')
-      .delete().eq('id', id).select('id').maybeSingle();
+    const { data, error } = await supabase.rpc('delete_applicant_application', { p_application_id: id });
     if (error) {
       console.error('Application delete error:', error);
       return NextResponse.json({ error: '申請情報を削除できませんでした。' }, { status: 500 });
     }
-    if (!data) {
+    if (data === 'not_found') {
       return NextResponse.json({ error: '申請が見つかりません。' }, { status: 404 });
+    }
+    if (data === 'admin_account') {
+      return NextResponse.json({ error: '管理者と共用しているアカウントは削除できません。' }, { status: 409 });
+    }
+    if (data === 'shared_account') {
+      return NextResponse.json({ error: '他の申請に紐付いているアカウントは削除できません。システム管理者へお問い合わせください。' }, { status: 409 });
+    }
+    if (data !== 'deleted') {
+      console.error('Unexpected application delete result:', data);
+      return NextResponse.json({ error: '申請情報を削除できませんでした。' }, { status: 500 });
     }
     return NextResponse.json({ status: 'success' });
   } catch (error) {

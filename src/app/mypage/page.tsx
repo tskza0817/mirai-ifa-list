@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { createClient } from '@/lib/supabase';
+import { createApplicantClient } from '@/lib/supabase';
+import { applicantAuthEmail } from '@/lib/applicant-identity';
 import PasswordChange from '@/components/PasswordChange';
 import type { ApplicationStatus } from '@/types/application';
 
@@ -40,6 +41,7 @@ const statuses: Record<ApplicationStatus, string> = {
   approved: '承認',
   rejected: '却下',
   on_hold: '保留',
+  terminated: '委託解除',
 };
 
 const fields: { name: keyof Omit<FormData, 'ifa_type' | 'career_summary'>; label: string; type: string; required: boolean }[] = [
@@ -66,7 +68,7 @@ export default function MyPage() {
   const [message, setMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
   const loadApplications = async () => {
-    const { data: { session }, error } = await createClient().auth.getSession();
+    const { data: { session }, error } = await createApplicantClient().auth.getSession();
     if (error || !session) throw new Error('ログイン情報を確認できませんでした。');
     const response = await fetch('/api/mypage/applications', {
       headers: { Authorization: `Bearer ${session.access_token}` },
@@ -79,11 +81,11 @@ export default function MyPage() {
   useEffect(() => {
     const initialize = async () => {
       try {
-        const { data: { session }, error } = await createClient().auth.getSession();
+        const { data: { session }, error } = await createApplicantClient().auth.getSession();
         if (error) throw error;
         if (session) {
           setSignedIn(true);
-          setLoginEmail(session.user.email || '');
+          setLoginEmail(session.user.app_metadata.applicant_login_email || '');
           await loadApplications();
         }
       } catch (error) {
@@ -100,10 +102,10 @@ export default function MyPage() {
     setBusy(true);
     setMessage(null);
     try {
-      const { data, error } = await createClient().auth.signInWithPassword({ email: loginEmail, password });
+      const { data, error } = await createApplicantClient().auth.signInWithPassword({ email: await applicantAuthEmail(loginEmail), password });
       if (error) throw error;
       setSignedIn(true);
-      setLoginEmail(data.user.email || loginEmail);
+      setLoginEmail(data.user.app_metadata.applicant_login_email || loginEmail);
       setPassword('');
       await loadApplications();
     } catch (error) {
@@ -136,7 +138,7 @@ export default function MyPage() {
     setBusy(true);
     setMessage(null);
     try {
-      const { data: { session }, error } = await createClient().auth.getSession();
+      const { data: { session }, error } = await createApplicantClient().auth.getSession();
       if (error || !session) throw new Error('ログイン情報を確認できませんでした。');
       const response = await fetch(`/api/mypage/applications/${editingId}`, {
         method: 'PATCH',
@@ -157,7 +159,7 @@ export default function MyPage() {
   };
 
   const logout = async () => {
-    const { error } = await createClient().auth.signOut();
+    const { error } = await createApplicantClient().auth.signOut();
     if (error) {
       setMessage({ type: 'error', text: 'ログアウトできませんでした。再度お試しください。' });
       return;
@@ -209,7 +211,7 @@ export default function MyPage() {
               <button onClick={() => { setTab('applications'); setMessage(null); }} className={`py-2 ${tab === 'applications' ? 'border-b-2 border-blue-600 text-blue-700' : ''}`}>申請内容</button>
               <button onClick={() => { setTab('password'); setMessage(null); }} className={`py-2 ${tab === 'password' ? 'border-b-2 border-blue-600 text-blue-700' : ''}`}>パスワード変更</button>
             </nav>
-            {tab === 'password' ? <PasswordChange /> : (
+            {tab === 'password' ? <PasswordChange applicant /> : (
               <>
                 {applications.length === 0 && <p>表示できる申請はありません。</p>}
                 {applications.map((app) => (

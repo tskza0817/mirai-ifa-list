@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sendAdminWelcomeEmail } from '@/lib/email';
 import { requireAdminOwner } from '@/lib/admin-owner';
+import { isInternalEmail } from '@/lib/applicant-identity';
 import {
   generateTempPassword,
   isValidEmail,
@@ -17,7 +18,7 @@ export async function POST(request: NextRequest) {
     const { email, lastName, firstName, companyName } = body;
 
     // バリデーション
-    if (!email || !isValidEmail(email)) {
+    if (!email || !isValidEmail(email) || isInternalEmail(email)) {
       return NextResponse.json(
         { error: 'Invalid email address' },
         { status: 400 }

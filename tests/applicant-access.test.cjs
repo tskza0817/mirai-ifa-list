@@ -146,37 +146,24 @@ test('management API requires a verified active owner', async () => {
   assert.equal((await requireAdminOwner(request)).supabase, supabase);
 });
 
-test('only active verified admins can delete an application, without deleting its account', async () => {
+test('only active verified admins can request application and account deletion', async () => {
   const id = 'a4e7a948-7ae4-43c2-aeb5-2d880f4c5591';
-  const rows = [application(id, 'user@example.test', 'applicant-user')];
   let user = null;
   let active = false;
-  const authDeletes = [];
+  let result = 'deleted';
+  const calls = [];
   const supabase = {
-    auth: {
-      getUser: async () => ({ data: { user }, error: null }),
-      admin: { deleteUser: async (userId) => authDeletes.push(userId) },
+    auth: { getUser: async () => ({ data: { user }, error: null }) },
+    rpc: async (name, args) => {
+      calls.push({ name, args });
+      return { data: result, error: null };
     },
     from(table) {
-      if (table === 'admin_users') {
-        return {
-          select() { return this; },
-          eq() { return this; },
-          maybeSingle: async () => ({ data: active ? { id: 'admin' } : null, error: null }),
-        };
-      }
-      assert.equal(table, 'ifa_applications');
-      let selectedId;
+      assert.equal(table, 'admin_users');
       return {
-        delete() { return this; },
-        eq(key, value) { assert.equal(key, 'id'); selectedId = value; return this; },
         select() { return this; },
-        maybeSingle: async () => {
-          const index = rows.findIndex((row) => row.id === selectedId);
-          if (index < 0) return { data: null, error: null };
-          rows.splice(index, 1);
-          return { data: { id: selectedId }, error: null };
-        },
+        eq() { return this; },
+        maybeSingle: async () => ({ data: active ? { id: 'admin' } : null, error: null }),
       };
     },
   };
@@ -184,7 +171,9 @@ test('only active verified admins can delete an application, without deleting it
     'next/server': nextServer,
     '@/lib/supabase-server': {},
     '@/lib/applicant-server': { createApplicantServiceClient: () => supabase },
-    '@/lib/active-admin': loadTypeScript('src/lib/active-admin.ts', {}),
+    '@/lib/active-admin': loadTypeScript('src/lib/active-admin.ts', {
+      '@/lib/applicant-identity': loadTypeScript('src/lib/applicant-identity.ts', {}),
+    }),
   });
   const request = (token = true) => new Request('http://localhost', {
     method: 'DELETE', headers: token ? { authorization: 'Bearer test' } : {},
@@ -198,22 +187,31 @@ test('only active verified admins can delete an application, without deleting it
   user.email_confirmed_at = '2026-01-01';
   active = false;
   assert.equal((await route.DELETE(request(), params())).status, 403);
-  assert.equal(rows.length, 1);
+  assert.equal(calls.length, 0);
   active = true;
+  user.email = 'reserved@applicant.invalid';
+  assert.equal((await route.DELETE(request(), params())).status, 403);
+  user.email = 'admin@example.test';
   assert.equal((await route.DELETE(request(), params('not-a-uuid'))).status, 400);
   assert.equal((await route.DELETE(request(), params())).status, 200);
-  assert.equal(rows.length, 0);
-  assert.deepEqual(authDeletes, []);
+  assert.deepEqual(calls, [{ name: 'delete_applicant_application', args: { p_application_id: id } }]);
+  result = 'not_found';
   assert.equal((await route.DELETE(request(), params())).status, 404);
+  for (const [value, message] of [
+    ['admin_account', '管理者と共用'],
+    ['shared_account', '他の申請'],
+  ]) {
+    result = value;
+    const response = await route.DELETE(request(), params());
+    assert.equal(response.status, 409);
+    assert.match((await response.json()).error, new RegExp(message));
+  }
 });
 
 test('application deletion reports database failures', async () => {
   const supabase = {
     auth: { getUser: async () => ({ data: { user: { id: 'admin' } }, error: null }) },
-    from: () => ({
-      delete() { return this; }, eq() { return this; }, select() { return this; },
-      maybeSingle: async () => ({ data: null, error: new Error('database unavailable') }),
-    }),
+    rpc: async () => ({ data: null, error: new Error('database unavailable') }),
   };
   const route = loadTypeScript('src/app/api/applications/[id]/route.ts', {
     'next/server': nextServer,
@@ -233,16 +231,77 @@ test('application deletion reports database failures', async () => {
   }
 });
 
+test('account migration preserves passwords, supports retries, and refuses shared administrators', async () => {
+  const identity = loadTypeScript('src/lib/applicant-identity.ts', {});
+  const users = [
+    { id: 'applicant', email: 'user@example.test', app_metadata: {} },
+    { id: 'shared', email: 'admin@example.test', app_metadata: {} },
+  ];
+  const applications = [{ id: '1', applicant_user_id: 'applicant' }, { id: '2', applicant_user_id: 'shared' }];
+  const admins = [{ id: 'admin', user_id: 'shared', email: 'admin@example.test' }];
+  const updates = [];
+  const supabase = {
+    from(table) {
+      return {
+        select() { return this; },
+        order() { return this; },
+        range: async () => ({ data: table === 'ifa_applications' ? applications : admins, error: null }),
+      };
+    },
+    auth: { admin: {
+      listUsers: async () => ({ data: { users }, error: null }),
+      updateUserById: async (id, attributes) => {
+        updates.push(attributes);
+        Object.assign(users.find((user) => user.id === id), attributes);
+        return { error: null };
+      },
+    } },
+  };
+  const { main } = loadTypeScript('scripts/migrate-applicant-auth.cjs', {
+    '@next/env': { loadEnvConfig() {} },
+    '@supabase/supabase-js': { createClient: () => supabase },
+    '../src/lib/applicant-identity.ts': identity,
+  });
+  const previousUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const previousKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://test.invalid';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key';
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    await assert.rejects(() => main(['--apply']), /shared with an administrator/);
+    assert.equal(updates.length, 0);
+    applications.pop();
+    await main([]);
+    assert.equal(updates.length, 0);
+    await main(['--apply']);
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0].email, await identity.applicantAuthEmail('user@example.test'));
+    assert.equal(updates[0].app_metadata.applicant_login_email, 'user@example.test');
+    assert.ok(!Object.hasOwn(updates[0], 'password'));
+    await main(['--apply']);
+    assert.equal(updates.length, 1);
+  } finally {
+    console.log = originalLog;
+    if (previousUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = previousUrl;
+    if (previousKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = previousKey;
+  }
+});
+
 test('new applications send credentials and clean up when delivery fails', async () => {
   const rows = [];
   let createdUsers = 0;
   const deletedUsers = [];
   let failMail = false;
   const sent = [];
+  const credentials = [];
   const supabase = {
     auth: { admin: {
-      createUser: async () => {
+      createUser: async (attributes) => {
         createdUsers++;
+        credentials.push(attributes);
         return { data: { user: { id: 'new-user' } }, error: null };
       },
       deleteUser: async (id) => { deletedUsers.push(id); return { error: null }; },
@@ -277,6 +336,7 @@ test('new applications send credentials and clean up when delivery fails', async
     } },
     '@/lib/validation': { generateApplicantPassword: () => 'temporary-secret', isValidEmail: (email) => email.includes('@') },
     '@/lib/active-admin': {},
+    '@/lib/applicant-identity': loadTypeScript('src/lib/applicant-identity.ts', {}),
   });
   const body = {
     full_name: 'Applicant', furigana: 'アプリカント', birth_date: '1990-01-01',
@@ -288,6 +348,11 @@ test('new applications send credentials and clean up when delivery fails', async
   const success = await route.POST(request());
   assert.equal(success.status, 200);
   assert.equal(rows[0].applicant_user_id, 'new-user');
+  const { applicantAuthEmail } = loadTypeScript('src/lib/applicant-identity.ts', {});
+  assert.equal(credentials[0].email, await applicantAuthEmail(body.email));
+  assert.equal(credentials[0].app_metadata.applicant_login_email, body.email);
+  assert.equal(await applicantAuthEmail(' USER@example.test '), credentials[0].email);
+  assert.notEqual(await applicantAuthEmail('other@example.test'), credentials[0].email);
   assert.equal(sent[0][0], 'user@example.test');
   assert.match(sent[0][2], /temporary-secret/);
   assert.equal((await route.POST(request())).status, 409);
