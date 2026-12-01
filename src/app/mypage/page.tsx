@@ -59,13 +59,10 @@ export default function MyPage() {
   const [signedIn, setSignedIn] = useState(false);
   const [loginEmail, setLoginEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [setupMode, setSetupMode] = useState(false);
   const [tab, setTab] = useState<'applications' | 'password'>('applications');
   const [applications, setApplications] = useState<Application[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<FormData | null>(null);
-  const [claimOpen, setClaimOpen] = useState(false);
-  const [claimCode, setClaimCode] = useState('');
   const [message, setMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
   const loadApplications = async () => {
@@ -82,23 +79,6 @@ export default function MyPage() {
   useEffect(() => {
     const initialize = async () => {
       try {
-        const hash = new URLSearchParams(window.location.hash.slice(1));
-        const accessToken = hash.get('access_token');
-        const refreshToken = hash.get('refresh_token');
-        const recovery = hash.get('type') === 'recovery';
-        if (accessToken && refreshToken && recovery) {
-          window.history.replaceState(null, '', window.location.pathname);
-          const { error } = await createClient().auth.setSession({
-            access_token: accessToken,
-            refresh_token: refreshToken,
-          });
-          if (error) throw error;
-          setTab('password');
-          setMessage({ type: 'success', text: '新しいパスワードを設定してください。' });
-        } else if (hash.has('error')) {
-          window.history.replaceState(null, '', window.location.pathname);
-          throw new Error('リンクを確認できませんでした。利用開始を再度お申し込みください。');
-        }
         const { data: { session }, error } = await createClient().auth.getSession();
         if (error) throw error;
         if (session) {
@@ -120,23 +100,12 @@ export default function MyPage() {
     setBusy(true);
     setMessage(null);
     try {
-      if (setupMode) {
-        const response = await fetch('/api/mypage/setup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: loginEmail }),
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || '利用開始を申し込めませんでした。');
-        setMessage({ type: 'success', text: '対象の申請がある場合、利用開始の案内をメールでお送りします。' });
-      } else {
-        const { data, error } = await createClient().auth.signInWithPassword({ email: loginEmail, password });
-        if (error) throw error;
-        setSignedIn(true);
-        setLoginEmail(data.user.email || loginEmail);
-        setPassword('');
-        await loadApplications();
-      }
+      const { data, error } = await createClient().auth.signInWithPassword({ email: loginEmail, password });
+      if (error) throw error;
+      setSignedIn(true);
+      setLoginEmail(data.user.email || loginEmail);
+      setPassword('');
+      await loadApplications();
     } catch (error) {
       setMessage({ type: 'error', text: error instanceof Error ? error.message : '処理に失敗しました。' });
     } finally {
@@ -187,31 +156,6 @@ export default function MyPage() {
     }
   };
 
-  const claim = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setBusy(true);
-    setMessage(null);
-    try {
-      const { data: { session }, error } = await createClient().auth.getSession();
-      if (error || !session) throw new Error('ログイン情報を確認できませんでした。');
-      const response = await fetch('/api/mypage/claim', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-        body: JSON.stringify({ code: claimCode }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || '申請を紐付けできませんでした。');
-      await loadApplications();
-      setClaimCode('');
-      setClaimOpen(false);
-      setMessage({ type: 'success', text: '申請をマイページに紐付けました。' });
-    } catch (error) {
-      setMessage({ type: 'error', text: error instanceof Error ? error.message : '申請を紐付けできませんでした。' });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const logout = async () => {
     const { error } = await createClient().auth.signOut();
     if (error) {
@@ -222,8 +166,6 @@ export default function MyPage() {
     setApplications([]);
     setEditingId(null);
     setForm(null);
-    setClaimOpen(false);
-    setClaimCode('');
     setMessage(null);
     setTab('applications');
   };
@@ -246,21 +188,18 @@ export default function MyPage() {
         )}
         {!signedIn ? (
           <div className="bg-white rounded-lg shadow p-6 max-w-lg">
-            <h2 className="text-xl font-bold mb-4">{setupMode ? '既存申請者の利用開始' : 'ログイン'}</h2>
+            <h2 className="text-xl font-bold mb-4">ログイン</h2>
             <form onSubmit={handleLogin} className="space-y-4">
               <label className="block text-sm font-medium">メールアドレス
                 <input type="email" autoComplete="email" required value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} className="block w-full mt-2 p-2 border rounded" />
               </label>
-              {!setupMode && <label className="block text-sm font-medium">パスワード
+              <label className="block text-sm font-medium">パスワード
                 <input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} className="block w-full mt-2 p-2 border rounded" />
-              </label>}
+              </label>
               <button disabled={busy} className="bg-blue-600 text-white px-5 py-2 rounded disabled:bg-gray-400">
-                {busy ? '処理中...' : setupMode ? '利用開始を申し込む' : 'ログイン'}
+                {busy ? '処理中...' : 'ログイン'}
               </button>
             </form>
-            <button type="button" onClick={() => { setSetupMode(!setupMode); setMessage(null); }} className="block mt-4 text-blue-700 underline">
-              {setupMode ? 'ログイン画面へ' : '以前に申請した方の利用開始はこちら'}
-            </button>
             <a href="/" className="block mt-4 text-blue-700 underline">新規申請はこちら</a>
           </div>
         ) : (
@@ -272,20 +211,6 @@ export default function MyPage() {
             </nav>
             {tab === 'password' ? <PasswordChange /> : (
               <>
-                <div className="bg-white rounded-lg shadow p-6">
-                  <button type="button" onClick={() => setClaimOpen(!claimOpen)} className="text-blue-700 underline">
-                    以前の申請を紐付ける
-                  </button>
-                  {claimOpen && (
-                    <form onSubmit={claim} className="mt-4 space-y-3">
-                      <p className="text-sm text-gray-600">利用開始の案内メールに記載された8桁の確認コードを入力してください。コードをお持ちでない場合は、ログアウト後に利用開始をお申し込みください。</p>
-                      <label className="block text-sm font-medium">確認コード
-                        <input required inputMode="numeric" pattern="[0-9]{8}" maxLength={8} value={claimCode} onChange={(event) => setClaimCode(event.target.value)} className="block w-full max-w-xs mt-2 p-2 border rounded" />
-                      </label>
-                      <button disabled={busy} className="bg-blue-600 text-white px-5 py-2 rounded disabled:bg-gray-400">{busy ? '確認中...' : '申請を紐付ける'}</button>
-                    </form>
-                  )}
-                </div>
                 {applications.length === 0 && <p>表示できる申請はありません。</p>}
                 {applications.map((app) => (
                   <section key={app.id} className="bg-white rounded-lg shadow p-6 space-y-4">

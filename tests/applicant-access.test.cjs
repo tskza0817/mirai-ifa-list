@@ -90,30 +90,6 @@ test('only returns owned applications and never exposes unlinked applications or
   assert.ok(body.data.every((item) => !('admin_memo' in item)));
 });
 
-test('legacy claim requires a valid code and binds it to the authenticated user and email', async () => {
-  let parameters;
-  let accepted = false;
-  const supabase = { rpc: async (name, args) => {
-    assert.equal(name, 'claim_applicant_applications');
-    parameters = args;
-    return { data: accepted, error: null };
-  } };
-  const route = loadTypeScript('src/app/api/mypage/claim/route.ts', {
-    'next/server': nextServer,
-    '@/lib/applicant-server': {
-      requireApplicant: async () => ({ supabase, user: { id: 'user-1', email: 'user@example.test' } }),
-    },
-  });
-  const request = (code) => new Request('http://localhost', { method: 'POST', body: JSON.stringify({ code }) });
-  assert.equal((await route.POST(request('invalid'))).status, 400);
-  assert.equal((await route.POST(request('12345678'))).status, 400);
-  assert.equal(parameters.p_email, 'user@example.test');
-  assert.equal(parameters.p_user_id, 'user-1');
-  assert.notEqual(parameters.p_code_hash, '12345678');
-  accepted = true;
-  assert.equal((await route.POST(request('12345678'))).status, 200);
-});
-
 test('applicants cannot edit another application or alter status and admin notes', async () => {
   const rows = [application('own', 'user@example.test', 'user-1'), application('other', 'other@example.test', 'user-2')];
   const supabase = createDatabase(rows);
@@ -229,6 +205,11 @@ test('new applications send credentials and clean up when delivery fails', async
   assert.match(sent[0][2], /temporary-secret/);
   assert.equal((await route.POST(request())).status, 409);
   assert.equal(createdUsers, 1);
+  rows[0].applicant_user_id = null;
+  const legacyDuplicate = await route.POST(request());
+  assert.equal(legacyDuplicate.status, 409);
+  assert.match((await legacyDuplicate.json()).error, /管理者へお問い合わせ/);
+  assert.equal(createdUsers, 1);
   rows.length = 0;
   failMail = true;
   const originalError = console.error;
@@ -240,33 +221,4 @@ test('new applications send credentials and clean up when delivery fails', async
   }
   assert.equal(rows.length, 0);
   assert.deepEqual(deletedUsers, ['new-user']);
-});
-
-test('existing applicant setup sends a recovery link for an existing account', async () => {
-  let mail;
-  const supabase = {
-    rpc: async () => ({ data: true, error: null }),
-    from: () => ({
-      select() { return this; }, eq() { return this; }, is() { return this; },
-      update() { return this; },
-      then(resolve, reject) { return Promise.resolve({ error: null }).then(resolve, reject); },
-      limit: async () => ({ data: [{ id: 'legacy' }], error: null }),
-    }),
-    auth: { admin: {
-      createUser: async () => ({ data: { user: null }, error: { code: 'email_exists' } }),
-      generateLink: async () => ({ data: { properties: { action_link: 'https://auth.example.test/recovery' } }, error: null }),
-    } },
-  };
-  const route = loadTypeScript('src/app/api/mypage/setup/route.ts', {
-    'next/server': nextServer,
-    '@/lib/applicant-server': { createApplicantServiceClient: () => supabase },
-    '@/lib/email': { sendApplicantEmail: async (...args) => { mail = args; } },
-    '@/lib/validation': { generateApplicantPassword: () => 'temporary-secret', isValidEmail: (email) => email.includes('@') },
-  });
-  const request = new Request('http://localhost', { method: 'POST', body: JSON.stringify({ email: 'user@example.test' }) });
-  assert.equal((await route.POST(request)).status, 200);
-  assert.equal(mail[0], 'user@example.test');
-  assert.match(mail[2], /https:\/\/auth\.example\.test\/recovery/);
-  assert.match(mail[2], /確認コード: \d{8}/);
-  assert.doesNotMatch(mail[2], /temporary-secret/);
 });

@@ -119,13 +119,16 @@ export async function POST(request: NextRequest) {
     const supabase = createApplicantServiceClient();
     const email = body.email.trim().toLowerCase();
     const { data: existing, error: existingError } = await supabase
-      .from('ifa_applications').select('id').eq('email', email).limit(1);
+      .from('ifa_applications').select('applicant_user_id').eq('email', email).limit(1);
     if (existingError) {
       console.error('Application duplicate check error:', existingError);
       return NextResponse.json({ error: '申請の確認に失敗しました。' }, { status: 500 });
     }
     if (existing.length) {
-      return NextResponse.json({ error: 'このメールアドレスは既に登録されています。マイページからログインしてください。' }, { status: 409 });
+      const message = existing[0].applicant_user_id
+        ? 'このメールアドレスは既に登録されています。マイページからログインしてください。'
+        : 'このメールアドレスは既に登録されています。管理者へお問い合わせください。';
+      return NextResponse.json({ error: message }, { status: 409 });
     }
 
     const password = generateApplicantPassword();
