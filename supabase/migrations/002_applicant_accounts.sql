@@ -16,8 +16,7 @@ CREATE TABLE IF NOT EXISTS public.applicant_setup_requests (
 ALTER TABLE public.applicant_setup_requests ENABLE ROW LEVEL SECURITY;
 
 CREATE OR REPLACE FUNCTION public.reserve_applicant_setup(p_email text)
-RETURNS boolean
-LANGUAGE plpgsql
+RETURNS boolean LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
@@ -35,8 +34,7 @@ REVOKE ALL ON FUNCTION public.reserve_applicant_setup(text) FROM PUBLIC, anon, a
 GRANT EXECUTE ON FUNCTION public.reserve_applicant_setup(text) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.claim_applicant_applications(p_email text, p_user_id uuid, p_code_hash text)
-RETURNS boolean
-LANGUAGE plpgsql
+RETURNS boolean LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
