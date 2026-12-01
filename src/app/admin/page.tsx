@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import Image from 'next/image';
 import AdminManagement from '@/components/AdminManagement';
+import ApplicantRegistration from '@/components/ApplicantRegistration';
 import PasswordChange from '@/components/PasswordChange';
 import type { IFAApplication, AdminUser, ApplicationStatus } from '@/types/application';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -387,6 +388,12 @@ export default function AdminPage() {
       <main className="max-w-7xl mx-auto px-6 py-8">
         {currentTab === 'applications' && (
           <>
+            {accessToken && (
+              <ApplicantRegistration
+                currentToken={accessToken}
+                onCreated={() => fetchApplications(currentPage, accessToken)}
+              />
+            )}
             {/* Filters */}
         <div className="bg-white rounded-lg shadow mb-6 p-6">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">

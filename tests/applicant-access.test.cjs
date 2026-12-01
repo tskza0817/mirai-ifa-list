@@ -326,16 +326,13 @@ test('new applications send credentials and clean up when delivery fails', async
       };
     },
   };
-  const route = loadTypeScript('src/app/api/applications/route.ts', {
-    'next/server': nextServer,
-    '@/lib/supabase-server': {},
+  const { registerApplicantApplication } = loadTypeScript('src/lib/applicant-registration.ts', {
     '@/lib/applicant-server': { createApplicantServiceClient: () => supabase },
     '@/lib/email': { sendApplicantEmail: async (...args) => {
       if (failMail) throw new Error('test delivery failure');
       sent.push(args);
     } },
     '@/lib/validation': { generateApplicantPassword: () => 'temporary-secret', isValidEmail: (email) => email.includes('@') },
-    '@/lib/active-admin': {},
     '@/lib/applicant-identity': loadTypeScript('src/lib/applicant-identity.ts', {}),
   });
   const body = {
@@ -343,10 +340,8 @@ test('new applications send credentials and clean up when delivery fails', async
     email: 'user@example.test', phone: '123', address: 'Tokyo',
     ifa_type: 'general', compliance_agreed: true,
   };
-  const request = () => new Request('http://localhost', { method: 'POST', body: JSON.stringify(body) });
-
-  const success = await route.POST(request());
-  assert.equal(success.status, 200);
+  const success = await registerApplicantApplication(body);
+  assert.deepEqual(success, { success: true, id: 'new-application' });
   assert.equal(rows[0].applicant_user_id, 'new-user');
   const { applicantAuthEmail } = loadTypeScript('src/lib/applicant-identity.ts', {});
   assert.equal(credentials[0].email, await applicantAuthEmail(body.email));
@@ -355,22 +350,59 @@ test('new applications send credentials and clean up when delivery fails', async
   assert.notEqual(await applicantAuthEmail('other@example.test'), credentials[0].email);
   assert.equal(sent[0][0], 'user@example.test');
   assert.match(sent[0][2], /temporary-secret/);
-  assert.equal((await route.POST(request())).status, 409);
+  assert.equal((await registerApplicantApplication(body)).status, 409);
   assert.equal(createdUsers, 1);
   rows[0].applicant_user_id = null;
-  const legacyDuplicate = await route.POST(request());
+  const legacyDuplicate = await registerApplicantApplication(body);
   assert.equal(legacyDuplicate.status, 409);
-  assert.match((await legacyDuplicate.json()).error, /管理者へお問い合わせ/);
+  assert.match(legacyDuplicate.error, /管理者へお問い合わせ/);
   assert.equal(createdUsers, 1);
   rows.length = 0;
   failMail = true;
   const originalError = console.error;
   console.error = () => {};
   try {
-    assert.equal((await route.POST(request())).status, 503);
+    assert.equal((await registerApplicantApplication(body)).status, 503);
   } finally {
     console.error = originalError;
   }
   assert.equal(rows.length, 0);
   assert.deepEqual(deletedUsers, ['new-user']);
+});
+
+test('admin applicant registration requires an active admin and uses the shared registration flow', async () => {
+  let user = null;
+  let active = false;
+  const calls = [];
+  const supabase = {
+    auth: { getUser: async () => ({ data: { user }, error: null }) },
+  };
+  const route = loadTypeScript('src/app/api/admin/applications/route.ts', {
+    'next/server': nextServer,
+    '@/lib/applicant-server': { createApplicantServiceClient: () => supabase },
+    '@/lib/active-admin': { findActiveAdmin: async () => active ? { id: 'admin' } : null },
+    '@/lib/applicant-registration': {
+      registerApplicantApplication: async (body) => {
+        calls.push(body);
+        return { success: true, id: 'new-application' };
+      },
+    },
+  });
+  const body = { full_name: 'Applicant', email: 'user@example.test' };
+  const request = (authorization) => new Request('http://localhost/api/admin/applications', {
+    method: 'POST',
+    headers: authorization ? { authorization } : {},
+    body: JSON.stringify(body),
+  });
+
+  assert.equal((await route.POST(request(null))).status, 401);
+  user = { id: 'user-1', email: 'admin@example.test', email_confirmed_at: '2026-01-01' };
+  assert.equal((await route.POST(request('Bearer token'))).status, 403);
+  assert.equal(calls.length, 0);
+
+  active = true;
+  const response = await route.POST(request('Bearer token'));
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls, [body]);
+  assert.deepEqual(await response.json(), { status: 'success', data: { id: 'new-application' } });
 });
