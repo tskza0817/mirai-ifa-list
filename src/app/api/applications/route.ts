@@ -58,6 +58,25 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    for (const field of ['full_name', 'furigana', 'email', 'phone', 'address'] as const) {
+      const value = searchParams.get(field)?.trim();
+      if (value) {
+        query = query.ilike(field, `%${value}%`);
+      }
+    }
+
+    const applicationDate = searchParams.get('application_date');
+    if (applicationDate) {
+      const start = new Date(`${applicationDate}T00:00:00+09:00`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(applicationDate) ||
+          Number.isNaN(start.getTime()) ||
+          new Date(start.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10) !== applicationDate) {
+        return NextResponse.json({ error: '申請日を確認してください。' }, { status: 400 });
+      }
+      const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+      query = query.gte('created_at', start.toISOString()).lt('created_at', end.toISOString());
+    }
+
     const { data, error, count } = await query
       .order('created_at', { ascending: false })
       .range(offset, offset + pageSize - 1);

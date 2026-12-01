@@ -13,8 +13,7 @@ Next.js（App Router）+ TypeScript + Tailwind CSS + Supabase連携で構築さ�
 - 管理者ログイン機能（メール・パスワード認証）
 - ログイン後、「パスワード変更」タブから本人のパスワードを変更（8文字以上）
 - 申請一覧のテーブル表示
-- ステータス絞り込み機能
-- キーワード検索（氏名・フリガナ・メール・電話・住所）
+- 一覧の各列（氏名・フリガナ・メール・電話・ステータス・申請日）と住所で絞り込み
 - 申請詳細の表示・編集
 - 有効な管理者は確認のうえ申請情報と紐付くログインアカウントを削除可能
 - 管理者と共用、または他の申請にも紐付くアカウントは削除できません
@@ -156,6 +155,8 @@ http://localhost:3000 にアクセスしてください。
 - `page`: ページ番号（デフォルト: 1）
 - `status`: ステータスフィルタ（pending, reviewing, approved, rejected, on_hold, terminated）
 - `search`: キーワード検索
+- `full_name`, `furigana`, `email`, `phone`, `address`: 各項目の部分一致フィルタ（複数指定時はすべてに一致）
+- `application_date`: 申請日（`YYYY-MM-DD`、日本時間）
 
 **Headers:**
 ```

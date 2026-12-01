@@ -406,3 +406,52 @@ test('admin applicant registration requires an active admin and uses the shared 
   assert.deepEqual(calls, [body]);
   assert.deepEqual(await response.json(), { status: 'success', data: { id: 'new-application' } });
 });
+
+test('admin application filters combine fields before pagination and use Japan time for application dates', async () => {
+  const rows = [
+    { id: 'match', full_name: '山田太郎', furigana: 'ヤマダ', email: 'user@example.test', phone: '090-1234', address: '東京都', status: 'pending', created_at: '2026-12-01T14:59:59.000Z' },
+    { id: 'next-day', full_name: '山田太郎', furigana: 'ヤマダ', email: 'user@example.test', phone: '090-1234', address: '東京都', status: 'pending', created_at: '2026-12-01T15:00:00.000Z' },
+    { id: 'previous-day', full_name: '山田太郎', furigana: 'ヤマダ', email: 'user@example.test', phone: '090-1234', address: '東京都', status: 'pending', created_at: '2026-11-30T14:59:59.000Z' },
+    { id: 'wrong-status', full_name: '山田太郎', furigana: 'ヤマダ', email: 'user@example.test', phone: '090-1234', address: '東京都', status: 'approved', created_at: '2026-11-30T15:00:00.000Z' },
+  ];
+  const supabase = {
+    auth: { getUser: async () => ({ data: { user: { id: 'admin' } }, error: null }) },
+    from() {
+      const filters = [];
+      return {
+        select() { return this; },
+        eq(field, value) { filters.push((row) => row[field] === value); return this; },
+        ilike(field, value) { filters.push((row) => row[field].toLowerCase().includes(value.slice(1, -1).toLowerCase())); return this; },
+        gte(field, value) { filters.push((row) => row[field] >= value); return this; },
+        lt(field, value) { filters.push((row) => row[field] < value); return this; },
+        order() { return this; },
+        range(start, end) {
+          const matches = rows.filter((row) => filters.every((filter) => filter(row)));
+          return Promise.resolve({ data: matches.slice(start, end + 1), count: matches.length, error: null });
+        },
+      };
+    },
+  };
+  const route = loadTypeScript('src/app/api/applications/route.ts', {
+    'next/server': nextServer,
+    '@/lib/supabase-server': { createServerSupabaseClient: async () => supabase },
+    '@/lib/active-admin': { findActiveAdmin: async () => ({ id: 'admin' }) },
+    '@/lib/applicant-registration': {},
+  });
+  const params = new URLSearchParams({
+    full_name: '山田', furigana: 'ヤマ', email: 'EXAMPLE', phone: '090',
+    address: '東京', status: 'pending', application_date: '2026-12-01',
+  });
+  const request = (query) => new Request(`http://localhost/api/applications?${query}`, {
+    headers: { authorization: 'Bearer test' },
+  });
+  const response = await route.GET(request(params));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.deepEqual(result.data.map((row) => row.id), ['match']);
+  assert.equal(result.total, 1);
+  params.set('full_name', '佐藤');
+  assert.equal((await (await route.GET(request(params))).json()).total, 0);
+  params.set('application_date', '2026-02-30');
+  assert.equal((await route.GET(request(params))).status, 400);
+});

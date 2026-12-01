@@ -8,6 +8,16 @@ import PasswordChange from '@/components/PasswordChange';
 import type { IFAApplication, AdminUser, ApplicationStatus } from '@/types/application';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+const emptyFilters = {
+  full_name: '',
+  furigana: '',
+  email: '',
+  phone: '',
+  address: '',
+  status: '',
+  application_date: '',
+};
+
 export default function AdminPage() {
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
   const [isOwner, setIsOwner] = useState(false);
@@ -18,10 +28,12 @@ export default function AdminPage() {
   const [applications, setApplications] = useState<IFAApplication[]>([]);
   const [selectedApplication, setSelectedApplication] = useState<IFAApplication | null>(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [searchTerm, setSearchTerm] = useState('');
+  const [filters, setFilters] = useState(emptyFilters);
+  const [appliedFilters, setAppliedFilters] = useState(emptyFilters);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalApplications, setTotalApplications] = useState(0);
+  const [listLoading, setListLoading] = useState(false);
+  const [listError, setListError] = useState('');
   const [updating, setUpdating] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -29,6 +41,7 @@ export default function AdminPage() {
 
   const pageSize = 20;
   const supabaseRef = useRef<SupabaseClient | null>(null);
+  const listRequestRef = useRef(0);
 
   useEffect(() => {
     if (!supabaseRef.current) {
@@ -68,10 +81,9 @@ export default function AdminPage() {
         setIsOwner(data.isOwner === true);
         setAccessToken(token);
         
-        // 申請者一覧を取得（この中で setLoading を管理）
-        await fetchApplications(1, token);
       } catch (error) {
         console.error('Admin check error:', error);
+      } finally {
         setLoading(false);
       }
     };
@@ -79,60 +91,50 @@ export default function AdminPage() {
     checkAdmin();
   }, []);
 
-  // currentPage または filter/search が変更された時に自動的に fetch
   useEffect(() => {
     if (accessToken && adminUser && currentTab === 'applications') {
-      fetchApplications(currentPage, accessToken);
+      fetchApplications(currentPage);
     }
-  }, [currentPage, statusFilter, searchTerm, accessToken, adminUser, currentTab]);
+  }, [currentPage, appliedFilters, accessToken, adminUser, currentTab]);
 
-  const fetchApplications = async (page: number, token?: string) => {
-    setLoading(true);
+  const fetchApplications = async (page: number) => {
+    const requestId = ++listRequestRef.current;
+    setListLoading(true);
+    setListError('');
     try {
-      if (!supabaseRef.current) {
-        const { createClient } = require('@/lib/supabase');
-        supabaseRef.current = createClient();
-      }
-
-      const {
-        data: { session },
-      } = await supabaseRef.current!.auth.getSession();
-
-      const accessToken = token || session?.access_token;
-      if (!accessToken) {
-        setLoading(false);
-        return;
+      const { data: { session }, error } = await supabaseRef.current!.auth.getSession();
+      if (error || !session) {
+        throw new Error('ログイン情報を確認できませんでした。再度ログインしてください。');
       }
 
       const params = new URLSearchParams();
       params.append('page', page.toString());
-      if (statusFilter !== 'all') {
-        params.append('status', statusFilter);
-      }
-      if (searchTerm) {
-        params.append('search', searchTerm);
+      for (const [key, value] of Object.entries(appliedFilters)) {
+        if (value.trim()) params.append(key, value.trim());
       }
 
       const response = await fetch(`/api/applications?${params}`, {
         headers: {
-          Authorization: `Bearer ${accessToken}`,
+          Authorization: `Bearer ${session.access_token}`,
         },
       });
 
       if (!response.ok) {
-        console.error('Failed to fetch applications');
-        setLoading(false);
-        return;
+        throw new Error('申請一覧を取得できませんでした。');
       }
 
       const data = await response.json();
-      setApplications(data.data || []);
-      setTotalApplications(data.total || 0);
-      setCurrentPage(page);
-      setLoading(false);
+      if (requestId === listRequestRef.current) {
+        setApplications(data.data || []);
+        setTotalApplications(data.total || 0);
+      }
     } catch (error) {
       console.error('Fetch applications error:', error);
-      setLoading(false);
+      if (requestId === listRequestRef.current) {
+        setListError(error instanceof Error ? error.message : '申請一覧を取得できませんでした。');
+      }
+    } finally {
+      if (requestId === listRequestRef.current) setListLoading(false);
     }
   };
 
@@ -149,14 +151,21 @@ export default function AdminPage() {
     setAccessToken(null);
     setCurrentTab('applications');
     setApplications([]);
-  };
-
-  const handleFilterChange = (newStatus: string) => {
-    setStatusFilter(newStatus);
+    setFilters(emptyFilters);
+    setAppliedFilters(emptyFilters);
     setCurrentPage(1);
+    listRequestRef.current++;
   };
 
-  const handleSearch = () => {
+  const handleSearch = (event: React.FormEvent) => {
+    event.preventDefault();
+    setCurrentPage(1);
+    setAppliedFilters({ ...filters });
+  };
+
+  const clearFilters = () => {
+    setFilters(emptyFilters);
+    setAppliedFilters({ ...emptyFilters });
     setCurrentPage(1);
   };
 
@@ -253,7 +262,8 @@ export default function AdminPage() {
       setTotalApplications((previous) => Math.max(0, previous - 1));
       alert('申請情報を削除しました。紐付くログインアカウントがある場合は、併せて削除しました。');
       const page = currentPage > 1 && applications.length === 1 ? currentPage - 1 : currentPage;
-      await fetchApplications(page, session.access_token);
+      if (page === currentPage) await fetchApplications(page);
+      else setCurrentPage(page);
     } catch (error) {
       console.error('Delete application error:', error);
       alert(error instanceof Error ? error.message : '申請情報を削除できませんでした。');
@@ -391,101 +401,66 @@ export default function AdminPage() {
             {accessToken && (
               <ApplicantRegistration
                 currentToken={accessToken}
-                onCreated={() => fetchApplications(currentPage, accessToken)}
+                onCreated={() => fetchApplications(currentPage)}
               />
             )}
-            {/* Filters */}
-        <div className="bg-white rounded-lg shadow mb-6 p-6">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                ステータス絞り込み
-              </label>
-              <select
-                value={statusFilter}
-                onChange={(e) => handleFilterChange(e.target.value)}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="all">すべて</option>
-                <option value="pending">待機中</option>
-                <option value="reviewing">審査中</option>
-                <option value="approved">承認</option>
-                <option value="rejected">却下</option>
-                <option value="on_hold">保留</option>
-                <option value="terminated">委託解除</option>
-              </select>
-            </div>
-
-            <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                キーワード検索
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="氏名・フリガナ・メール・電話・住所..."
-                  className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  onKeyPress={(e) => {
-                    if (e.key === 'Enter') {
-                      handleSearch();
-                    }
-                  }}
-                />
-                <button
-                  onClick={handleSearch}
-                  className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition-colors font-medium"
-                >
-                  検索
-                </button>
-              </div>
-            </div>
-
-            <div className="text-right text-sm text-gray-600">
-              <p>件数: {totalApplications}</p>
-              <p>
-                ページ {currentPage} / {totalPages || 1}
-              </p>
-            </div>
+        <form onSubmit={handleSearch}>
+          <div className="flex flex-wrap items-end gap-3 mb-4">
+            <label className="text-sm font-medium text-gray-700">
+              住所
+              <input
+                type="text"
+                value={filters.address}
+                onChange={(event) => setFilters({ ...filters, address: event.target.value })}
+                placeholder="住所で絞り込み"
+                className="block mt-1 px-3 py-2 border border-gray-300 rounded-lg"
+              />
+            </label>
+            <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 text-sm font-medium">
+              絞り込む
+            </button>
+            <button type="button" onClick={clearFilters} className="border border-gray-300 text-gray-700 px-4 py-2 rounded-lg hover:bg-gray-100 text-sm font-medium">
+              条件をクリア
+            </button>
+            <p className="text-sm text-gray-600 ml-auto">件数: {totalApplications}　ページ {currentPage} / {totalPages || 1}</p>
           </div>
-        </div>
 
-        {/* Applications Table */}
         <div className="bg-white rounded-lg shadow overflow-hidden">
-          {loading ? (
-            <div className="p-8 text-center text-gray-500">
-              <div className="inline-block">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-              </div>
-              <p className="mt-4">申請一覧を読み込み中...</p>
-            </div>
-          ) : applications.length === 0 ? (
-            <div className="p-8 text-center text-gray-500">
-              申請がありません
-            </div>
-          ) : (
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead className="bg-gray-100 border-b border-gray-200">
                   <tr>
                     <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">
                       氏名
+                      <input aria-label="氏名で絞り込み" type="text" value={filters.full_name} onChange={(event) => setFilters({ ...filters, full_name: event.target.value })} className="block mt-2 w-32 px-2 py-1 border border-gray-300 rounded font-normal" />
                     </th>
                     <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">
                       フリガナ
+                      <input aria-label="フリガナで絞り込み" type="text" value={filters.furigana} onChange={(event) => setFilters({ ...filters, furigana: event.target.value })} className="block mt-2 w-32 px-2 py-1 border border-gray-300 rounded font-normal" />
                     </th>
                     <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">
                       メール
+                      <input aria-label="メールで絞り込み" type="text" value={filters.email} onChange={(event) => setFilters({ ...filters, email: event.target.value })} className="block mt-2 w-40 px-2 py-1 border border-gray-300 rounded font-normal" />
                     </th>
                     <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">
                       電話
+                      <input aria-label="電話で絞り込み" type="text" value={filters.phone} onChange={(event) => setFilters({ ...filters, phone: event.target.value })} className="block mt-2 w-32 px-2 py-1 border border-gray-300 rounded font-normal" />
                     </th>
                     <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">
                       ステータス
+                      <select aria-label="ステータスで絞り込み" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })} className="block mt-2 w-32 px-2 py-1 border border-gray-300 rounded font-normal">
+                        <option value="">すべて</option>
+                        <option value="pending">待機中</option>
+                        <option value="reviewing">審査中</option>
+                        <option value="approved">承認</option>
+                        <option value="rejected">却下</option>
+                        <option value="on_hold">保留</option>
+                        <option value="terminated">委託解除</option>
+                      </select>
                     </th>
                     <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">
                       申請日
+                      <input aria-label="申請日で絞り込み" type="date" value={filters.application_date} onChange={(event) => setFilters({ ...filters, application_date: event.target.value })} className="block mt-2 w-40 px-2 py-1 border border-gray-300 rounded font-normal" />
                     </th>
                     <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">
                       操作
@@ -493,7 +468,13 @@ export default function AdminPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-200">
-                  {applications.map((app) => (
+                  {listLoading ? (
+                    <tr><td colSpan={7} className="p-8 text-center text-gray-500">申請一覧を読み込み中...</td></tr>
+                  ) : listError ? (
+                    <tr><td colSpan={7} className="p-8 text-center text-red-700" role="alert">{listError}</td></tr>
+                  ) : applications.length === 0 ? (
+                    <tr><td colSpan={7} className="p-8 text-center text-gray-500">該当する申請がありません</td></tr>
+                  ) : applications.map((app) => (
                     <tr
                       key={app.id}
                       className="hover:bg-gray-50 cursor-pointer transition-colors"
@@ -538,10 +519,11 @@ export default function AdminPage() {
                         </span>
                       </td>
                       <td className="px-6 py-4 text-sm text-gray-700">
-                        {new Date(app.created_at).toLocaleDateString('ja-JP')}
+                        {new Date(app.created_at).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' })}
                       </td>
                       <td className="px-6 py-4 text-sm">
                         <button
+                          type="button"
                           onClick={() => handleDetailClick(app)}
                           className="text-blue-600 hover:text-blue-800 font-medium"
                         >
@@ -553,13 +535,13 @@ export default function AdminPage() {
                 </tbody>
               </table>
             </div>
-          )}
 
           {/* Pagination */}
-          {totalPages > 1 && (
+          {!listLoading && !listError && totalPages > 1 && (
             <div className="bg-gray-50 px-6 py-4 border-t border-gray-200 flex justify-between items-center">
               <button
-                onClick={() => fetchApplications(currentPage - 1)}
+                type="button"
+                onClick={() => setCurrentPage(currentPage - 1)}
                 disabled={currentPage === 1}
                 className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
@@ -571,7 +553,8 @@ export default function AdminPage() {
                   (page) => (
                     <button
                       key={page}
-                      onClick={() => fetchApplications(page)}
+                      type="button"
+                      onClick={() => setCurrentPage(page)}
                       className={`px-3 py-1 rounded-lg transition-colors ${
                         currentPage === page
                           ? 'bg-blue-600 text-white'
@@ -585,7 +568,8 @@ export default function AdminPage() {
               </div>
 
               <button
-                onClick={() => fetchApplications(currentPage + 1)}
+                type="button"
+                onClick={() => setCurrentPage(currentPage + 1)}
                 disabled={currentPage === totalPages}
                 className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
@@ -594,6 +578,7 @@ export default function AdminPage() {
             </div>
           )}
         </div>
+        </form>
           </>
         )}
 

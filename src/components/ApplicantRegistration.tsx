@@ -80,22 +80,23 @@ export default function ApplicantRegistration({
   };
 
   return (
-    <section className="bg-white rounded-lg shadow mb-6">
-      <div className="px-6 py-4 flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-gray-900">申請者を登録</h2>
+    <section className="mb-4">
+      <div>
         <button
           type="button"
           onClick={() => setIsOpen((open) => !open)}
+          aria-expanded={isOpen}
+          aria-controls="applicant-registration-form"
           className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 text-sm font-medium"
         >
-          {isOpen ? '閉じる' : '新規登録'}
+          {isOpen ? '登録フォームを閉じる' : '申請者を登録'}
         </button>
       </div>
 
       {message && (
         <p
           role="status"
-          className={`mx-6 mb-4 p-3 rounded-lg text-sm ${
+          className={`mt-4 p-3 rounded-lg text-sm ${
             message.type === 'success'
               ? 'bg-green-50 text-green-800 border border-green-200'
               : 'bg-red-50 text-red-800 border border-red-200'
@@ -106,7 +107,7 @@ export default function ApplicantRegistration({
       )}
 
       {isOpen && (
-        <form onSubmit={handleSubmit} className="px-6 pb-6 border-t pt-5 space-y-4">
+        <form id="applicant-registration-form" onSubmit={handleSubmit} className="mt-4 bg-white rounded-lg shadow p-6 space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <label className="text-sm font-medium text-gray-700">
               氏名 *
