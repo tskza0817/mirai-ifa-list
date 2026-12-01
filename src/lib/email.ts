@@ -1,5 +1,24 @@
 import nodemailer from 'nodemailer';
 
+export async function sendApplicantEmail(email: string, subject: string, text: string): Promise<void> {
+  if (!process.env.GMAIL_EMAIL || !process.env.GMAIL_APP_PASSWORD) {
+    throw new Error('Applicant email credentials are not configured');
+  }
+  const transporter = nodemailer.createTransport({
+    service: 'gmail',
+    auth: {
+      user: process.env.GMAIL_EMAIL,
+      pass: process.env.GMAIL_APP_PASSWORD.replace(/\s/g, ''),
+    },
+  });
+  await transporter.sendMail({
+    from: `みらいIFA <${process.env.GMAIL_EMAIL}>`,
+    to: email,
+    subject,
+    text,
+  });
+}
+
 interface AdminNotificationPayload {
   email: string;
   lastName: string;

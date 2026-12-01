@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 export default function AdminPage() {
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
+  const [isOwner, setIsOwner] = useState(false);
   const [loading, setLoading] = useState(true);
   const [accessDenied, setAccessDenied] = useState(false);
   const [currentTab, setCurrentTab] = useState<'applications' | 'admin-management' | 'password'>('applications');
@@ -62,6 +63,7 @@ export default function AdminPage() {
         const data = await response.json();
         console.log('[admin/page] adminUser:', data.data);
         setAdminUser(data.data);
+        setIsOwner(data.isOwner === true);
         setAccessToken(token);
         
         // 申請者一覧を取得（この中で setLoading を管理）
@@ -140,6 +142,8 @@ export default function AdminPage() {
 
     await supabaseRef.current!.auth.signOut();
     setAdminUser(null);
+    setAccessDenied(false);
+    setIsOwner(false);
     setAccessToken(null);
     setCurrentTab('applications');
     setApplications([]);
@@ -238,9 +242,11 @@ export default function AdminPage() {
   }
 
   if (!adminUser) {
-    return <AdminLoginPage onLoginSuccess={(user, token) => {
+    return <AdminLoginPage onLoginSuccess={(user, token, owner) => {
       setAdminUser(user);
       setAccessToken(token);
+      setIsOwner(owner);
+      setAccessDenied(false);
     }} />;
   }
 
@@ -322,7 +328,7 @@ export default function AdminPage() {
             >
               申請一覧
             </button>
-            <button
+            {isOwner && <button
               onClick={() => setCurrentTab('admin-management')}
               className={`py-4 px-1 border-b-2 font-medium text-sm transition-colors ${
                 currentTab === 'admin-management'
@@ -331,7 +337,7 @@ export default function AdminPage() {
               }`}
             >
               管理者管理
-            </button>
+            </button>}
             <button
               onClick={() => setCurrentTab('password')}
               className={`py-4 px-1 border-b-2 font-medium text-sm transition-colors ${
@@ -550,7 +556,7 @@ export default function AdminPage() {
           </>
         )}
 
-        {currentTab === 'admin-management' && adminUser && accessToken && (
+        {currentTab === 'admin-management' && isOwner && accessToken && (
           <AdminManagement
             currentToken={accessToken}
             currentAdminEmail={adminUser.email}
@@ -837,7 +843,7 @@ export default function AdminPage() {
 function AdminLoginPage({
   onLoginSuccess,
 }: {
-  onLoginSuccess: (user: AdminUser, token: string) => void;
+  onLoginSuccess: (user: AdminUser, token: string, isOwner: boolean) => void;
 }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -889,7 +895,7 @@ function AdminLoginPage({
       }
 
       const data = await response.json();
-      onLoginSuccess(data.data, session.access_token);
+      onLoginSuccess(data.data, session.access_token, data.isOwner === true);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'ログインエラーが発生しました'

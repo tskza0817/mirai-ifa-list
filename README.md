@@ -17,6 +17,14 @@ Next.js（App Router）+ TypeScript + Tailwind CSS + Supabase連携で構築さ�
 - キーワード検索（氏名・フリガナ・メール・電話・住所）
 - 申請詳細の表示・編集
 - ステータス変更と管理者メモの保存
+- 管理者管理は所有者のみ利用可能
+
+### 3. 申請者マイページ（`/mypage`）
+- 新規申請時にログイン用の仮パスワードをメールで送信
+- ログイン後、自分の申請内容・進捗の確認、申請内容とパスワードの変更が可能
+- 申請内容の連絡先メールアドレスを変更しても、ログインIDは変わりません
+- 既存申請者は「以前に申請した方の利用開始はこちら」から案内を請求し、ログイン後にメールの確認コードを入力すると、同じメールアドレスの過去の申請をすべて紐付けられます
+- 同じメールアドレスでの新規申請は受け付けません
 
 ## ファイル構成
 
@@ -64,6 +72,9 @@ mirai_ifa_list/
 NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
+GMAIL_EMAIL=your_gmail_address
+GMAIL_APP_PASSWORD=your_gmail_app_password
+NEXT_PUBLIC_APP_URL=https://your-app-url
 ```
 
 ### 2. Supabase データベースの初期化
@@ -74,6 +85,10 @@ Supabase コンソールにて、`supabase/migrations/001_init_ifa_applications.
 - `ifa_applications` テーブル作成
 - RLS（Row Level Security）ポリシー設定
 - 初期管理者レコード登録（`t-aoki@onefp.co.jp`）
+
+既存環境では、アプリの公開に合わせて `supabase/migrations/002_applicant_accounts.sql` も実行してください。このSQLは旧バージョンの匿名申請を停止するため、適用後は速やかに新バージョンを公開してください。Supabase Authのリダイレクト許可URLに `https://your-app-url/mypage` を追加してください。
+
+申請時の案内メール送信にはGmailのアプリパスワードが必要です。送信できない場合、申請を取り消し、画面にエラーを表示します。
 
 ### 3. 初期管理者のパスワード設定
 

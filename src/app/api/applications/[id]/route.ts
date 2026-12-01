@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
+import { findActiveAdmin } from '@/lib/active-admin';
 
 async function verifyAdminAccess(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
@@ -16,14 +17,8 @@ async function verifyAdminAccess(request: NextRequest) {
     return { authorized: false, error: 'Invalid token' };
   }
 
-  const { data: adminUser, error: adminError } = await supabase
-    .from('admin_users')
-    .select('id')
-    .eq('is_active', true)
-    .or(`user_id.eq.${user.id},email.ilike.${user.email}`)
-    .single();
-
-  if (adminError || !adminUser) {
+  const adminUser = await findActiveAdmin(supabase, user);
+  if (!adminUser) {
     return { authorized: false, error: 'Access denied' };
   }
 

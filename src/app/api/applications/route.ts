@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
+import { createApplicantServiceClient } from '@/lib/applicant-server';
+import { sendApplicantEmail } from '@/lib/email';
+import { generateApplicantPassword, isValidEmail } from '@/lib/validation';
+import { findActiveAdmin } from '@/lib/active-admin';
 
 async function verifyAdminAccess(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
@@ -16,14 +20,8 @@ async function verifyAdminAccess(request: NextRequest) {
     return { authorized: false, error: 'Invalid token' };
   }
 
-  const { data: adminUser, error: adminError } = await supabase
-    .from('admin_users')
-    .select('id')
-    .eq('is_active', true)
-    .or(`user_id.eq.${user.id},email.ilike.${user.email}`)
-    .single();
-
-  if (adminError || !adminUser) {
+  const adminUser = await findActiveAdmin(supabase, user);
+  if (!adminUser) {
     return { authorized: false, error: 'Access denied' };
   }
 
@@ -92,12 +90,20 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const body: Record<string, unknown> = await request.json();
 
-    // Validate required fields
-    if (!body.full_name || !body.furigana || !body.birth_date || !body.email || !body.phone || !body.address) {
+    if (typeof body.full_name !== 'string' || !body.full_name.trim() ||
+        typeof body.furigana !== 'string' || !body.furigana.trim() ||
+        typeof body.birth_date !== 'string' || !body.birth_date ||
+        typeof body.email !== 'string' || !isValidEmail(body.email.trim()) ||
+        typeof body.phone !== 'string' || !body.phone.trim() ||
+        typeof body.address !== 'string' || !body.address.trim() ||
+        (body.postal_code != null && typeof body.postal_code !== 'string') ||
+        (body.current_affiliation != null && typeof body.current_affiliation !== 'string') ||
+        (body.career_summary != null && typeof body.career_summary !== 'string') ||
+        (body.ifa_type !== 'general' && body.ifa_type !== 'specialist')) {
       return NextResponse.json(
-        { error: 'Missing required fields' },
+        { error: '入力内容を確認してください。' },
         { status: 400 }
       );
     }
@@ -110,7 +116,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const supabase = await createServerSupabaseClient();
+    const supabase = createApplicantServiceClient();
+    const email = body.email.trim().toLowerCase();
+    const { data: existing, error: existingError } = await supabase
+      .from('ifa_applications').select('id').eq('email', email).limit(1);
+    if (existingError) {
+      console.error('Application duplicate check error:', existingError);
+      return NextResponse.json({ error: '申請の確認に失敗しました。' }, { status: 500 });
+    }
+    if (existing.length) {
+      return NextResponse.json({ error: 'このメールアドレスは既に登録されています。マイページからログインしてください。' }, { status: 409 });
+    }
+
+    const password = generateApplicantPassword();
+    const { data: authData, error: authError } = await supabase.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+    });
+    if (authError || !authData.user) {
+      if (authError?.code === 'email_exists' || authError?.code === 'user_already_exists') {
+        return NextResponse.json({ error: 'このメールアドレスは既に登録されています。マイページからログインしてください。' }, { status: 409 });
+      }
+      console.error('Applicant account creation error:', authError);
+      return NextResponse.json({ error: 'アカウントを作成できませんでした。' }, { status: 500 });
+    }
+    const userId = authData.user.id;
 
     const { data, error } = await supabase
       .from('ifa_applications')
@@ -118,7 +149,7 @@ export async function POST(request: NextRequest) {
         full_name: body.full_name.trim(),
         furigana: body.furigana.trim(),
         birth_date: body.birth_date,
-        email: body.email.trim().toLowerCase(),
+        email,
         phone: body.phone.trim(),
         postal_code: body.postal_code?.trim() || null,
         address: body.address.trim(),
@@ -128,16 +159,36 @@ export async function POST(request: NextRequest) {
         compliance_agreed: true,
         status: 'pending',
         admin_memo: '',
+        applicant_user_id: userId,
       })
       .select()
       .single();
 
     if (error) {
+      const { error: cleanupError } = await supabase.auth.admin.deleteUser(userId);
+      if (cleanupError) console.error('Applicant account cleanup error:', cleanupError);
       console.error('Application insert error:', error);
       return NextResponse.json(
-        { error: 'Failed to submit application' },
+        { error: '申請を保存できませんでした。管理者へお問い合わせください。' },
         { status: 500 }
       );
+    }
+
+    try {
+      const url = `${process.env.NEXT_PUBLIC_APP_URL || 'https://miraiifalist.vercel.app'}/mypage`;
+      await sendApplicantEmail(email, 'みらいIFA 申請受付とマイページのご案内',
+        `申請を受け付けました。\n受付ID: ${data.id}\n\nマイページ: ${url}\nログインメールアドレス: ${email}\n仮パスワード: ${password}\n\nログイン後、パスワードを変更してください。`);
+    } catch (mailError) {
+      console.error('Applicant welcome email error:', mailError);
+      const { error: deleteError } = await supabase.from('ifa_applications')
+        .delete().eq('id', data.id).eq('applicant_user_id', userId);
+      if (deleteError) {
+        console.error('Application cleanup error:', deleteError);
+      } else {
+        const { error: cleanupError } = await supabase.auth.admin.deleteUser(userId);
+        if (cleanupError) console.error('Applicant account cleanup error:', cleanupError);
+      }
+      return NextResponse.json({ error: '案内メールを送信できませんでした。管理者へお問い合わせください。' }, { status: 503 });
     }
 
     return NextResponse.json({

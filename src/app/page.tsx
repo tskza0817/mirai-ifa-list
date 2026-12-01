@@ -120,7 +120,8 @@ export default function ApplicationPage() {
       });
 
       if (!response.ok) {
-        throw new Error('申請の送信に失敗しました');
+        const result = await response.json();
+        throw new Error(result.error || '申請の送信に失敗しました');
       }
 
       const result = await response.json();
@@ -164,8 +165,9 @@ export default function ApplicationPage() {
           </div>
           <p className="text-gray-700 mb-6">
             {successData.fullName}様のお申し込みをありがとうございました。<br />
-            今後の進展についてはメールでお知らせいたします。
+            マイページへのログイン情報をメールでお送りしました。
           </p>
+          <a href="/mypage" className="block text-blue-700 underline mb-4">マイページへ</a>
           <button
             onClick={() => {
               setSuccessData(null);
@@ -212,6 +214,7 @@ export default function ApplicationPage() {
           <h1 className="text-3xl font-bold text-gray-800">
             みらいIFA 登録申請フォーム
           </h1>
+          <a href="/mypage" className="mt-4 text-blue-700 underline">マイページへログイン</a>
         </div>
 
         {/* Form */}

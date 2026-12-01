@@ -1,3 +1,5 @@
+import { randomBytes } from 'crypto';
+
 /**
  * 安全なランダム仮パスワードを生成
  * 大文字・小文字・数字・特殊文字を含む12文字
@@ -42,4 +44,8 @@ export function isValidEmail(email: string): boolean {
  */
 export function isValidName(name: string): boolean {
   return name.trim().length >= 2;
+}
+
+export function generateApplicantPassword(): string {
+  return `Aa1!${randomBytes(18).toString('base64url')}`;
 }

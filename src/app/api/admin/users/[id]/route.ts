@@ -1,10 +1,5 @@
-import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const supabaseServiceRole = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-
-const OWNER_EMAIL = 't-aoki@onefp.co.jp';
+import { OWNER_EMAIL, requireAdminOwner } from '@/lib/admin-owner';
 
 /**
  * DELETE /api/admin/users/[id] - 管理者を削除（所有者のみ）
@@ -16,48 +11,14 @@ export async function DELETE(
   try {
     const { id } = await params;
 
-    // 認証の確認
-    const authHeader = request.headers.get('authorization');
-    if (!authHeader?.startsWith('Bearer ')) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const token = authHeader.substring(7);
-
-    // Service Role で Supabase クライアントを作成
-    const supabase = createClient(supabaseUrl, supabaseServiceRole, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-    });
-
-    // リクエスト者を確認
-    const { data: userData, error: userError } = await supabase.auth.getUser(
-      token
-    );
-
-    if (userError || !userData.user) {
-      return NextResponse.json(
-        { error: 'Invalid authentication token' },
-        { status: 401 }
-      );
-    }
-
-    const requestingAdminEmail = userData.user.email;
-
-    // 所有者（t-aoki@onefp.co.jp）のみに削除権限を与える
-    if (requestingAdminEmail?.toLowerCase() !== OWNER_EMAIL.toLowerCase()) {
-      return NextResponse.json(
-        { error: 'Only the owner can delete admin users' },
-        { status: 403 }
-      );
-    }
+    const auth = await requireAdminOwner(request);
+    if (auth.error) return auth.error;
+    const supabase = auth.supabase;
 
     // 削除対象の管理者を取得
     const { data: targetAdmin, error: fetchError } = await supabase
       .from('admin_users')
-      .select('id, email, is_active')
+      .select('id, email, user_id, is_active')
       .eq('id', id)
       .single();
 
@@ -74,6 +35,21 @@ export async function DELETE(
         { error: 'Cannot delete the owner account' },
         { status: 403 }
       );
+    }
+
+    if (targetAdmin.user_id) {
+      const { data: linkedApplications, error: linkedError } = await supabase
+        .from('ifa_applications').select('id').eq('applicant_user_id', targetAdmin.user_id).limit(1);
+      if (linkedError) {
+        console.error('Linked application lookup error:', linkedError);
+        return NextResponse.json({ error: 'Failed to check linked applications' }, { status: 500 });
+      }
+      if (linkedApplications.length) {
+        return NextResponse.json(
+          { error: '申請者アカウントに紐付いている管理者は削除できません。' },
+          { status: 409 }
+        );
+      }
     }
 
     // 管理者を完全削除
@@ -98,7 +74,11 @@ export async function DELETE(
       );
 
       if (authUser) {
-        await supabase.auth.admin.deleteUser(authUser.id);
+        const { error: authDeleteError } = await supabase.auth.admin.deleteUser(authUser.id);
+        if (authDeleteError) {
+          console.error('Auth user deletion error:', authDeleteError);
+          return NextResponse.json({ error: '管理者情報は削除されましたが、ログインアカウントを削除できませんでした。' }, { status: 500 });
+        }
       }
     }
 
@@ -130,43 +110,9 @@ export async function PATCH(
     const body = await request.json();
     const { is_active } = body;
 
-    // 認証の確認
-    const authHeader = request.headers.get('authorization');
-    if (!authHeader?.startsWith('Bearer ')) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const token = authHeader.substring(7);
-
-    // Service Role で Supabase クライアントを作成
-    const supabase = createClient(supabaseUrl, supabaseServiceRole, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-    });
-
-    // リクエスト者を確認
-    const { data: userData, error: userError } = await supabase.auth.getUser(
-      token
-    );
-
-    if (userError || !userData.user) {
-      return NextResponse.json(
-        { error: 'Invalid authentication token' },
-        { status: 401 }
-      );
-    }
-
-    const requestingAdminEmail = userData.user.email;
-
-    // 所有者（t-aoki@onefp.co.jp）のみに権限を与える
-    if (requestingAdminEmail?.toLowerCase() !== OWNER_EMAIL.toLowerCase()) {
-      return NextResponse.json(
-        { error: 'Only the owner can modify admin users' },
-        { status: 403 }
-      );
-    }
+    const auth = await requireAdminOwner(request);
+    if (auth.error) return auth.error;
+    const supabase = auth.supabase;
 
     // 削除対象の管理者を取得
     const { data: targetAdmin, error: fetchError } = await supabase

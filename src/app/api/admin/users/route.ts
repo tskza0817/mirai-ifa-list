@@ -1,14 +1,11 @@
-import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { sendAdminWelcomeEmail } from '@/lib/email';
+import { requireAdminOwner } from '@/lib/admin-owner';
 import {
   generateTempPassword,
   isValidEmail,
   isValidName,
 } from '@/lib/validation';
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const supabaseServiceRole = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
 /**
  * POST /api/admin/users - 新規管理者を追加
@@ -48,52 +45,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 認証の確認（管理者のみ）
-    const authHeader = request.headers.get('authorization');
-    if (!authHeader?.startsWith('Bearer ')) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const token = authHeader.substring(7);
-
-    // Service Role で Supabase クライアントを作成
-    const supabase = createClient(supabaseUrl, supabaseServiceRole, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-    });
-
-    // リクエスト者が有効な管理者か確認
-    const { data: userData, error: userError } = await supabase.auth.getUser(
-      token
-    );
-
-    if (userError || !userData.user) {
-      return NextResponse.json(
-        { error: 'Invalid authentication token' },
-        { status: 401 }
-      );
-    }
-
-    const requestingAdminEmail = userData.user.email;
-
-    // admin_users テーブルでリクエスト者が有効な管理者か確認
-    const { data: adminCheck } = await supabase
-      .from('admin_users')
-      .select('id, is_active')
-      .or(
-        `email.eq.${requestingAdminEmail},user_id.eq.${userData.user.id}`
-      )
-      .eq('is_active', true)
-      .single();
-
-    if (!adminCheck) {
-      return NextResponse.json(
-        { error: 'Only active admins can add users' },
-        { status: 403 }
-      );
-    }
+    const auth = await requireAdminOwner(request);
+    if (auth.error) return auth.error;
+    const supabase = auth.supabase;
 
     // 既存ユーザーか確認
     const { data: existingAdmin } = await supabase
@@ -193,47 +147,9 @@ export async function POST(request: NextRequest) {
  */
 export async function GET(request: NextRequest) {
   try {
-    const authHeader = request.headers.get('authorization');
-    if (!authHeader?.startsWith('Bearer ')) {
-      console.error('[GET /api/admin/users] No authorization header');
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const token = authHeader.substring(7);
-    const supabase = createClient(supabaseUrl, supabaseServiceRole, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-    });
-
-    const { data: { user }, error: userError } = await supabase.auth.getUser(token);
-    if (userError || !user?.email) {
-      return NextResponse.json({ error: 'Invalid authentication token' }, { status: 401 });
-    }
-
-    // admin_users テーブルでリクエスト者が有効な管理者か確認
-    const { data: adminCheck, error: checkError } = await supabase
-      .from('admin_users')
-      .select('id, is_active')
-      .or(
-        `email.ilike.${user.email},user_id.eq.${user.id}`
-      )
-      .eq('is_active', true)
-      .single();
-
-    if (checkError) {
-      console.error('[GET /api/admin/users] Admin check error:', checkError);
-    }
-
-    if (!adminCheck) {
-      return NextResponse.json(
-        { error: 'Only active admins can view users' },
-        { status: 403 }
-      );
-    }
-
-    console.log('[GET /api/admin/users] Admin verified, fetching all admins');
+    const auth = await requireAdminOwner(request);
+    if (auth.error) return auth.error;
+    const supabase = auth.supabase;
 
     // すべての管理者を取得（有効/無効両方）
     const { data: admins, error: dbError } = await supabase
