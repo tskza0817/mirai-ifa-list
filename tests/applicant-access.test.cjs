@@ -146,6 +146,93 @@ test('management API requires a verified active owner', async () => {
   assert.equal((await requireAdminOwner(request)).supabase, supabase);
 });
 
+test('only active verified admins can delete an application, without deleting its account', async () => {
+  const id = 'a4e7a948-7ae4-43c2-aeb5-2d880f4c5591';
+  const rows = [application(id, 'user@example.test', 'applicant-user')];
+  let user = null;
+  let active = false;
+  const authDeletes = [];
+  const supabase = {
+    auth: {
+      getUser: async () => ({ data: { user }, error: null }),
+      admin: { deleteUser: async (userId) => authDeletes.push(userId) },
+    },
+    from(table) {
+      if (table === 'admin_users') {
+        return {
+          select() { return this; },
+          eq() { return this; },
+          maybeSingle: async () => ({ data: active ? { id: 'admin' } : null, error: null }),
+        };
+      }
+      assert.equal(table, 'ifa_applications');
+      let selectedId;
+      return {
+        delete() { return this; },
+        eq(key, value) { assert.equal(key, 'id'); selectedId = value; return this; },
+        select() { return this; },
+        maybeSingle: async () => {
+          const index = rows.findIndex((row) => row.id === selectedId);
+          if (index < 0) return { data: null, error: null };
+          rows.splice(index, 1);
+          return { data: { id: selectedId }, error: null };
+        },
+      };
+    },
+  };
+  const route = loadTypeScript('src/app/api/applications/[id]/route.ts', {
+    'next/server': nextServer,
+    '@/lib/supabase-server': {},
+    '@/lib/applicant-server': { createApplicantServiceClient: () => supabase },
+    '@/lib/active-admin': loadTypeScript('src/lib/active-admin.ts', {}),
+  });
+  const request = (token = true) => new Request('http://localhost', {
+    method: 'DELETE', headers: token ? { authorization: 'Bearer test' } : {},
+  });
+  const params = (value = id) => ({ params: Promise.resolve({ id: value }) });
+  assert.equal((await route.DELETE(request(false), params())).status, 401);
+  assert.equal((await route.DELETE(request(), params())).status, 401);
+  user = { id: 'admin-user', email: 'admin@example.test', email_confirmed_at: null };
+  active = true;
+  assert.equal((await route.DELETE(request(), params())).status, 403);
+  user.email_confirmed_at = '2026-01-01';
+  active = false;
+  assert.equal((await route.DELETE(request(), params())).status, 403);
+  assert.equal(rows.length, 1);
+  active = true;
+  assert.equal((await route.DELETE(request(), params('not-a-uuid'))).status, 400);
+  assert.equal((await route.DELETE(request(), params())).status, 200);
+  assert.equal(rows.length, 0);
+  assert.deepEqual(authDeletes, []);
+  assert.equal((await route.DELETE(request(), params())).status, 404);
+});
+
+test('application deletion reports database failures', async () => {
+  const supabase = {
+    auth: { getUser: async () => ({ data: { user: { id: 'admin' } }, error: null }) },
+    from: () => ({
+      delete() { return this; }, eq() { return this; }, select() { return this; },
+      maybeSingle: async () => ({ data: null, error: new Error('database unavailable') }),
+    }),
+  };
+  const route = loadTypeScript('src/app/api/applications/[id]/route.ts', {
+    'next/server': nextServer,
+    '@/lib/supabase-server': {},
+    '@/lib/applicant-server': { createApplicantServiceClient: () => supabase },
+    '@/lib/active-admin': { findActiveAdmin: async () => ({ id: 'admin' }) },
+  });
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    const response = await route.DELETE(new Request('http://localhost', {
+      method: 'DELETE', headers: { authorization: 'Bearer test' },
+    }), { params: Promise.resolve({ id: 'a4e7a948-7ae4-43c2-aeb5-2d880f4c5591' }) });
+    assert.equal(response.status, 500);
+  } finally {
+    console.error = originalError;
+  }
+});
+
 test('new applications send credentials and clean up when delivery fails', async () => {
   const rows = [];
   let createdUsers = 0;

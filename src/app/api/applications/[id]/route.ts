@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
+import { createApplicantServiceClient } from '@/lib/applicant-server';
 import { findActiveAdmin } from '@/lib/active-admin';
 
 async function verifyAdminAccess(request: NextRequest) {
@@ -122,5 +123,45 @@ export async function PATCH(
       { error: 'Internal server error' },
       { status: 500 }
     );
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const authorization = request.headers.get('authorization');
+    if (!authorization?.startsWith('Bearer ')) {
+      return NextResponse.json({ error: 'ログインしてください。' }, { status: 401 });
+    }
+
+    const supabase = createApplicantServiceClient();
+    const { data: { user }, error: userError } = await supabase.auth.getUser(authorization.slice(7));
+    if (userError || !user) {
+      return NextResponse.json({ error: 'ログイン情報を確認できませんでした。' }, { status: 401 });
+    }
+    if (!await findActiveAdmin(supabase, user)) {
+      return NextResponse.json({ error: '削除する権限がありません。' }, { status: 403 });
+    }
+
+    const { id } = await params;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return NextResponse.json({ error: '申請IDが正しくありません。' }, { status: 400 });
+    }
+
+    const { data, error } = await supabase.from('ifa_applications')
+      .delete().eq('id', id).select('id').maybeSingle();
+    if (error) {
+      console.error('Application delete error:', error);
+      return NextResponse.json({ error: '申請情報を削除できませんでした。' }, { status: 500 });
+    }
+    if (!data) {
+      return NextResponse.json({ error: '申請が見つかりません。' }, { status: 404 });
+    }
+    return NextResponse.json({ status: 'success' });
+  } catch (error) {
+    console.error('Application delete error:', error);
+    return NextResponse.json({ error: '申請情報を削除できませんでした。' }, { status: 500 });
   }
 }

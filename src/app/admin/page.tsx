@@ -22,6 +22,7 @@ export default function AdminPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalApplications, setTotalApplications] = useState(0);
   const [updating, setUpdating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [editData, setEditData] = useState<Partial<IFAApplication>>({});
 
@@ -227,6 +228,36 @@ export default function AdminPage() {
       alert('更新に失敗しました');
     } finally {
       setUpdating(false);
+    }
+  };
+
+  const handleDeleteApplication = async () => {
+    if (!selectedApplication || deleting) return;
+    if (!window.confirm(`${selectedApplication.full_name}さんの申請情報を削除しますか？\nこの操作は取り消せません。ログインアカウントは削除されません。`)) return;
+
+    setDeleting(true);
+    try {
+      const { data: { session }, error } = await supabaseRef.current!.auth.getSession();
+      if (error || !session) throw new Error('ログイン情報を確認できませんでした。再度ログインしてください。');
+      const response = await fetch(`/api/applications/${selectedApplication.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || '申請情報を削除できませんでした。');
+      setShowDetailModal(false);
+      setSelectedApplication(null);
+      setEditData({});
+      setApplications((previous) => previous.filter((app) => app.id !== selectedApplication.id));
+      setTotalApplications((previous) => Math.max(0, previous - 1));
+      alert('申請情報を削除しました。');
+      const page = currentPage > 1 && applications.length === 1 ? currentPage - 1 : currentPage;
+      await fetchApplications(page, session.access_token);
+    } catch (error) {
+      console.error('Delete application error:', error);
+      alert(error instanceof Error ? error.message : '申請情報を削除できませんでした。');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -589,6 +620,7 @@ export default function AdminPage() {
                   setShowDetailModal(false);
                   setEditMode(false);
                 }}
+                disabled={deleting}
                 className="text-gray-500 hover:text-gray-700 text-2xl font-bold"
               >
                 ✕
@@ -804,6 +836,16 @@ export default function AdminPage() {
 
             {/* Modal Footer */}
             <div className="sticky bottom-0 bg-gray-50 border-t border-gray-200 px-6 py-4 flex justify-end gap-3">
+              {!editMode && (
+                <button
+                  type="button"
+                  onClick={handleDeleteApplication}
+                  disabled={deleting}
+                  className="mr-auto px-6 py-2 rounded-lg bg-red-700 text-white hover:bg-red-800 disabled:bg-gray-400 disabled:cursor-not-allowed font-medium"
+                >
+                  {deleting ? '削除中...' : '申請を削除'}
+                </button>
+              )}
               {editMode && (
                 <button
                   onClick={() => {
@@ -823,7 +865,7 @@ export default function AdminPage() {
                     setShowDetailModal(false);
                   }
                 }}
-                disabled={updating}
+                disabled={updating || deleting}
                 className={`px-6 py-2 rounded-lg transition-colors font-medium ${
                   editMode
                     ? 'bg-blue-600 text-white hover:bg-blue-700 disabled:bg-gray-400'
