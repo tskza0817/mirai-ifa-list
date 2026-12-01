@@ -8,16 +8,6 @@ import PasswordChange from '@/components/PasswordChange';
 import type { IFAApplication, AdminUser, ApplicationStatus } from '@/types/application';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-const emptyFilters = {
-  full_name: '',
-  furigana: '',
-  email: '',
-  phone: '',
-  address: '',
-  status: '',
-  application_date: '',
-};
-
 export default function AdminPage() {
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
   const [isOwner, setIsOwner] = useState(false);
@@ -28,8 +18,7 @@ export default function AdminPage() {
   const [applications, setApplications] = useState<IFAApplication[]>([]);
   const [selectedApplication, setSelectedApplication] = useState<IFAApplication | null>(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
-  const [filters, setFilters] = useState(emptyFilters);
-  const [appliedFilters, setAppliedFilters] = useState(emptyFilters);
+  const [statusFilter, setStatusFilter] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalApplications, setTotalApplications] = useState(0);
   const [listLoading, setListLoading] = useState(false);
@@ -95,7 +84,7 @@ export default function AdminPage() {
     if (accessToken && adminUser && currentTab === 'applications') {
       fetchApplications(currentPage);
     }
-  }, [currentPage, appliedFilters, accessToken, adminUser, currentTab]);
+  }, [currentPage, statusFilter, accessToken, adminUser, currentTab]);
 
   const fetchApplications = async (page: number) => {
     const requestId = ++listRequestRef.current;
@@ -109,9 +98,7 @@ export default function AdminPage() {
 
       const params = new URLSearchParams();
       params.append('page', page.toString());
-      for (const [key, value] of Object.entries(appliedFilters)) {
-        if (value.trim()) params.append(key, value.trim());
-      }
+      if (statusFilter) params.append('status', statusFilter);
 
       const response = await fetch(`/api/applications?${params}`, {
         headers: {
@@ -151,21 +138,13 @@ export default function AdminPage() {
     setAccessToken(null);
     setCurrentTab('applications');
     setApplications([]);
-    setFilters(emptyFilters);
-    setAppliedFilters(emptyFilters);
+    setStatusFilter('');
     setCurrentPage(1);
     listRequestRef.current++;
   };
 
-  const handleSearch = (event: React.FormEvent) => {
-    event.preventDefault();
-    setCurrentPage(1);
-    setAppliedFilters({ ...filters });
-  };
-
-  const clearFilters = () => {
-    setFilters(emptyFilters);
-    setAppliedFilters({ ...emptyFilters });
+  const handleStatusFilterChange = (status: string) => {
+    setStatusFilter(status);
     setCurrentPage(1);
   };
 
@@ -404,24 +383,23 @@ export default function AdminPage() {
                 onCreated={() => fetchApplications(currentPage)}
               />
             )}
-        <form onSubmit={handleSearch}>
-          <div className="flex flex-wrap items-end gap-3 mb-4">
-            <label className="text-sm font-medium text-gray-700">
-              住所
-              <input
-                type="text"
-                value={filters.address}
-                onChange={(event) => setFilters({ ...filters, address: event.target.value })}
-                placeholder="住所で絞り込み"
-                className="block mt-1 px-3 py-2 border border-gray-300 rounded-lg"
-              />
+          <div className="flex flex-wrap items-center gap-3 mb-4">
+            <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+              ステータス
+              <select
+                value={statusFilter}
+                onChange={(event) => handleStatusFilterChange(event.target.value)}
+                className="px-2 py-1 border border-gray-300 rounded text-sm"
+              >
+                <option value="">すべて</option>
+                <option value="pending">待機中</option>
+                <option value="reviewing">審査中</option>
+                <option value="approved">承認</option>
+                <option value="rejected">却下</option>
+                <option value="on_hold">保留</option>
+                <option value="terminated">委託解除</option>
+              </select>
             </label>
-            <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 text-sm font-medium">
-              絞り込む
-            </button>
-            <button type="button" onClick={clearFilters} className="border border-gray-300 text-gray-700 px-4 py-2 rounded-lg hover:bg-gray-100 text-sm font-medium">
-              条件をクリア
-            </button>
             <p className="text-sm text-gray-600 ml-auto">件数: {totalApplications}　ページ {currentPage} / {totalPages || 1}</p>
           </div>
 
@@ -432,35 +410,21 @@ export default function AdminPage() {
                   <tr>
                     <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">
                       氏名
-                      <input aria-label="氏名で絞り込み" type="text" value={filters.full_name} onChange={(event) => setFilters({ ...filters, full_name: event.target.value })} className="block mt-2 w-32 px-2 py-1 border border-gray-300 rounded font-normal" />
                     </th>
                     <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">
                       フリガナ
-                      <input aria-label="フリガナで絞り込み" type="text" value={filters.furigana} onChange={(event) => setFilters({ ...filters, furigana: event.target.value })} className="block mt-2 w-32 px-2 py-1 border border-gray-300 rounded font-normal" />
                     </th>
                     <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">
                       メール
-                      <input aria-label="メールで絞り込み" type="text" value={filters.email} onChange={(event) => setFilters({ ...filters, email: event.target.value })} className="block mt-2 w-40 px-2 py-1 border border-gray-300 rounded font-normal" />
                     </th>
                     <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">
                       電話
-                      <input aria-label="電話で絞り込み" type="text" value={filters.phone} onChange={(event) => setFilters({ ...filters, phone: event.target.value })} className="block mt-2 w-32 px-2 py-1 border border-gray-300 rounded font-normal" />
                     </th>
                     <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">
                       ステータス
-                      <select aria-label="ステータスで絞り込み" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })} className="block mt-2 w-32 px-2 py-1 border border-gray-300 rounded font-normal">
-                        <option value="">すべて</option>
-                        <option value="pending">待機中</option>
-                        <option value="reviewing">審査中</option>
-                        <option value="approved">承認</option>
-                        <option value="rejected">却下</option>
-                        <option value="on_hold">保留</option>
-                        <option value="terminated">委託解除</option>
-                      </select>
                     </th>
                     <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">
                       申請日
-                      <input aria-label="申請日で絞り込み" type="date" value={filters.application_date} onChange={(event) => setFilters({ ...filters, application_date: event.target.value })} className="block mt-2 w-40 px-2 py-1 border border-gray-300 rounded font-normal" />
                     </th>
                     <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">
                       操作
@@ -578,7 +542,6 @@ export default function AdminPage() {
             </div>
           )}
         </div>
-        </form>
           </>
         )}
 
