@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
 import { findActiveAdmin } from '@/lib/active-admin';
 import { registerApplicantApplication } from '@/lib/applicant-registration';
+import type { ApplicationStatus } from '@/types/application';
+
+const applicationStatuses: ApplicationStatus[] = [
+  'pending', 'reviewing', 'approved', 'on_hold', 'rejected', 'terminated',
+];
 
 async function verifyAdminAccess(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
@@ -77,12 +82,18 @@ export async function GET(request: NextRequest) {
       query = query.gte('created_at', start.toISOString()).lt('created_at', end.toISOString());
     }
 
-    const { data, error, count } = await query
-      .order('created_at', { ascending: false })
-      .range(offset, offset + pageSize - 1);
+    const [listResult, ...countResults] = await Promise.all([
+      query.order('created_at', { ascending: false }).range(offset, offset + pageSize - 1),
+      ...[null, ...applicationStatuses].map((item) => {
+        let countQuery = auth.supabase!.from('ifa_applications').select('id', { count: 'exact', head: true });
+        if (item) countQuery = countQuery.eq('status', item);
+        return countQuery;
+      }),
+    ]);
+    const { data, error, count } = listResult;
 
-    if (error) {
-      console.error('Applications fetch error:', error);
+    if (error || countResults.some((result) => result.error || result.count === null)) {
+      console.error('Applications fetch error:', error || countResults.find((result) => result.error)?.error);
       return NextResponse.json(
         { error: 'Failed to fetch applications' },
         { status: 500 }
@@ -95,6 +106,10 @@ export async function GET(request: NextRequest) {
       total: count || 0,
       page,
       pageSize,
+      counts: {
+        all: countResults[0].count,
+        ...Object.fromEntries(applicationStatuses.map((status, index) => [status, countResults[index + 1].count])),
+      },
     });
   } catch (error) {
     console.error('Applications GET error:', error);
