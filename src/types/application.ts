@@ -1,9 +1,18 @@
 export type ApplicationStatus = 'pending' | 'reviewing' | 'approved' | 'rejected' | 'on_hold' | 'terminated';
 
+export interface ApplicationUpdate {
+  at: string;
+  role: 'applicant' | 'admin' | 'unknown';
+  name: string;
+}
+
+export type ApplicationUpdateMetadata = Partial<Record<'overall' | 'basic' | 'contact' | 'career' | 'management', ApplicationUpdate>>;
+
 export interface IFAApplication {
   id: string;
   created_at: string;
   updated_at: string;
+  update_metadata: ApplicationUpdateMetadata;
   full_name: string;
   furigana: string;
   birth_date: string;

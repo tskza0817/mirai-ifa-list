@@ -23,7 +23,7 @@ async function verifyAdminAccess(request: NextRequest) {
     return { authorized: false, error: 'Access denied' };
   }
 
-  return { authorized: true, supabase, user };
+  return { authorized: true, supabase, user, adminUser };
 }
 
 export async function GET(
@@ -98,10 +98,12 @@ export async function PATCH(
       );
     }
 
-    const { data, error } = await auth.supabase!
-      .from('ifa_applications')
-      .update(updateData)
-      .eq('id', id)
+    const { data, error } = await createApplicantServiceClient()
+      .rpc('update_admin_application', {
+        p_application_id: id,
+        p_admin_id: auth.adminUser!.id,
+        p_values: updateData,
+      })
       .select()
       .single();
 

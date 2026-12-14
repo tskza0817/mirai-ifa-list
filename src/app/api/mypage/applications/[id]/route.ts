@@ -20,8 +20,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       return NextResponse.json({ error: '入力内容を確認してください。' }, { status: 400 });
     }
     const { id } = await params;
-    const { data, error } = await auth.supabase.from('ifa_applications')
-      .update({
+    const { data, error } = await auth.supabase.rpc('update_applicant_application', {
+      p_application_id: id,
+      p_user_id: auth.user.id,
+      p_values: {
         full_name: body.full_name.trim(),
         furigana: body.furigana.trim(),
         birth_date: body.birth_date,
@@ -32,8 +34,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         current_affiliation: body.current_affiliation.trim() || null,
         career_summary: body.career_summary.trim() || null,
         ifa_type: body.ifa_type,
-      })
-      .eq('id', id).eq('applicant_user_id', auth.user.id)
+      },
+    })
       .select(applicantFields).maybeSingle();
     if (error) {
       console.error('Applicant application update error:', error);

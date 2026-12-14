@@ -26,6 +26,21 @@ const nextServer = {
 
 function createDatabase(rows) {
   return {
+    rpc(name, args) {
+      assert.equal(name, 'update_applicant_application');
+      const matches = rows.filter((row) => row.id === args.p_application_id && row.applicant_user_id === args.p_user_id);
+      matches.forEach((row) => Object.assign(row, args.p_values));
+      return {
+        select(value) {
+          return {
+            maybeSingle: async () => ({
+              data: matches[0] ? Object.fromEntries(value.split(', ').map((field) => [field, matches[0][field]])) : null,
+              error: null,
+            }),
+          };
+        },
+      };
+    },
     from(table) {
       assert.equal(table, 'ifa_applications');
       const filters = [];
@@ -116,6 +131,40 @@ test('applicants cannot edit another application or alter status and admin notes
   assert.equal(rows[0].email, 'contact@example.test');
   assert.equal(rows[0].status, 'pending');
   assert.equal(rows[0].admin_memo, 'private');
+});
+
+test('admin updates use the verified administrator identity, not request-supplied metadata', async () => {
+  const calls = [];
+  let active = true;
+  const supabase = { auth: { getUser: async () => ({ data: { user: { id: 'auth-user' } }, error: null }) } };
+  const route = loadTypeScript('src/app/api/applications/[id]/route.ts', {
+    'next/server': nextServer,
+    '@/lib/supabase-server': { createServerSupabaseClient: async () => supabase },
+    '@/lib/active-admin': { findActiveAdmin: async () => active ? { id: 'verified-admin' } : null },
+    '@/lib/applicant-server': {
+      createApplicantServiceClient: () => ({
+        rpc(name, args) {
+          calls.push({ name, args });
+          return { select() { return this; }, single: async () => ({ data: { id: 'app' }, error: null }) };
+        },
+      }),
+    },
+  });
+  const request = () => new Request('http://localhost', {
+    method: 'PATCH',
+    headers: { authorization: 'Bearer token' },
+    body: JSON.stringify({ status: 'reviewing', admin_memo: '確認', admin_id: 'forged', update_metadata: { role: 'applicant' } }),
+  });
+  const params = { params: Promise.resolve({ id: 'app' }) };
+  active = false;
+  assert.equal((await route.PATCH(request(), params)).status, 403);
+  assert.equal(calls.length, 0);
+  active = true;
+  assert.equal((await route.PATCH(request(), params)).status, 200);
+  assert.deepEqual(calls, [{
+    name: 'update_admin_application',
+    args: { p_application_id: 'app', p_admin_id: 'verified-admin', p_values: { status: 'reviewing', admin_memo: '確認' } },
+  }]);
 });
 
 test('management API requires a verified active owner', async () => {

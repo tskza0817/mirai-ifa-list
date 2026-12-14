@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ApplicantRegistration from '@/components/ApplicantRegistration';
 import { createClient } from '@/lib/supabase';
-import type { ApplicationStatus, IFAApplication } from '@/types/application';
+import type { ApplicationStatus, ApplicationUpdate, IFAApplication } from '@/types/application';
 
 const statuses: { value: ApplicationStatus; label: string; badge: string }[] = [
   { value: 'pending', label: '新規受付', badge: 'bg-sky-50 text-sky-800' },
@@ -34,6 +34,23 @@ function DetailField({ label, value }: { label: string; value: string | null }) 
     <div className="min-w-0">
       <dt className="text-xs font-medium text-gray-500 mb-1">{label}</dt>
       <dd className="text-sm text-gray-900 whitespace-pre-wrap break-words">{value || '—'}</dd>
+    </div>
+  );
+}
+
+function updateActor(update: ApplicationUpdate) {
+  if (update.role === 'applicant') return `申請者本人（${update.name}）`;
+  if (update.role === 'admin') return `管理者（${update.name}）`;
+  return '不明';
+}
+
+function SectionHeading({ title, update }: { title: string; update?: ApplicationUpdate }) {
+  return (
+    <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <h3 className="font-semibold text-gray-900">{title}</h3>
+      <p className="text-xs text-gray-500">
+        {update ? `最終更新: ${formatDate(update.at, true)} / ${updateActor(update)}` : '更新記録なし'}
+      </p>
     </div>
   );
 }
@@ -230,20 +247,20 @@ export default function ApplicationWorkspace({ currentToken }: { currentToken: s
                 <StatusBadge status={selected.status} />
               </div>
               <div className="space-y-7 py-6">
-                <div><h3 className="mb-4 font-semibold text-gray-900">基本情報</h3><dl className="grid gap-5 sm:grid-cols-2">
+                <div><SectionHeading title="基本情報" update={selected.update_metadata?.basic} /><dl className="grid gap-5 sm:grid-cols-2">
                   <DetailField label="氏名" value={selected.full_name} /><DetailField label="フリガナ" value={selected.furigana} />
                   <DetailField label="生年月日" value={selected.birth_date} /><DetailField label="IFAタイプ" value={selected.ifa_type === 'general' ? '一般IFA' : selected.ifa_type === 'specialist' ? '専門IFA' : selected.ifa_type} />
                   <DetailField label="コンプライアンスへの同意" value={selected.compliance_agreed ? '同意済み' : '未同意'} />
                 </dl></div>
-                <div><h3 className="mb-4 font-semibold text-gray-900">連絡先</h3><dl className="grid gap-5 sm:grid-cols-2">
+                <div><SectionHeading title="連絡先" update={selected.update_metadata?.contact} /><dl className="grid gap-5 sm:grid-cols-2">
                   <DetailField label="メールアドレス" value={selected.email} /><DetailField label="電話番号" value={selected.phone} />
                   <DetailField label="郵便番号" value={selected.postal_code} /><DetailField label="住所" value={selected.address} />
                 </dl></div>
-                <div><h3 className="mb-4 font-semibold text-gray-900">経歴・所属</h3><dl className="grid gap-5">
+                <div><SectionHeading title="経歴・所属" update={selected.update_metadata?.career} /><dl className="grid gap-5">
                   <DetailField label="現在の所属" value={selected.current_affiliation} /><DetailField label="経歴サマリー" value={selected.career_summary} />
                 </dl></div>
                 <div className="rounded-xl bg-gray-50 p-5">
-                  <h3 className="mb-4 font-semibold text-gray-900">管理情報</h3>
+                  <SectionHeading title="管理情報" update={selected.update_metadata?.management} />
                   <div className="space-y-4">
                     <label className="block text-sm font-medium text-gray-700">ステータス
                       <select value={status} onChange={(event) => setStatus(event.target.value as ApplicationStatus)} disabled={saving || deleting} className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
@@ -253,7 +270,11 @@ export default function ApplicationWorkspace({ currentToken }: { currentToken: s
                     <label className="block text-sm font-medium text-gray-700">管理者メモ
                       <textarea value={memo} onChange={(event) => setMemo(event.target.value)} disabled={saving || deleting} rows={4} className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="管理者向けメモ" />
                     </label>
-                    <p className="text-xs leading-6 text-gray-500">申請日時: {formatDate(selected.created_at, true)}<br />更新日時: {formatDate(selected.updated_at, true)}</p>
+                    <p className="text-xs leading-6 text-gray-500">
+                      申請日時: {formatDate(selected.created_at, true)}<br />
+                      更新日時: {formatDate(selected.update_metadata?.overall?.at ?? selected.updated_at, true)}<br />
+                      更新者: {selected.update_metadata?.overall ? updateActor(selected.update_metadata.overall) : '不明（更新記録なし）'}
+                    </p>
                     {saveMessage && <p role="status" className={`text-sm ${saveMessage === '保存しました。' ? 'text-emerald-700' : 'text-red-700'}`}>{saveMessage}</p>}
                     <div className="flex flex-wrap justify-between gap-3">
                       <button type="button" onClick={remove} disabled={saving || deleting} className="rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50">{deleting ? '削除中...' : '申請を削除'}</button>
