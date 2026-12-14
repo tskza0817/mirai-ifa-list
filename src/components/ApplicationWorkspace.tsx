@@ -194,7 +194,7 @@ export default function ApplicationWorkspace({ currentToken }: { currentToken: s
               : error ? <p className="p-6 text-sm text-gray-500">一覧を表示できません。</p>
               : applications.length === 0 ? <p className="p-6 text-sm text-gray-500">該当する申請がありません</p>
               : applications.map((app) => (
-                <button type="button" key={app.id} disabled={saving || deleting} onClick={() => selectApplication(app)} aria-pressed={selected?.id === app.id} className={`w-full border-l-4 px-4 py-4 text-left transition-colors ${selected?.id === app.id ? 'border-blue-600 bg-blue-50' : 'border-transparent hover:bg-gray-50'}`}>
+                <button type="button" key={app.id} disabled={saving || deleting} onClick={() => selectApplication(app)} aria-pressed={selected?.id === app.id} className={`w-full border-l-4 px-4 py-4 text-left transition-colors ${selected?.id === app.id ? 'border-blue-600 bg-yellow-50' : 'border-transparent hover:bg-gray-50'}`}>
                   <span className="block font-semibold text-gray-900 break-words">{app.full_name}</span>
                   <span className="mt-1 block text-xs text-gray-500">{app.furigana}</span>
                   <span className="mt-3 flex flex-wrap items-center justify-between gap-2"><StatusBadge status={app.status} /><span className="text-xs text-gray-500">{formatDate(app.created_at)}</span></span>
